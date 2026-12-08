@@ -1,5 +1,7 @@
 //! The tray icon and menu (PLAT-04, PLAT-31): show or hide overlays, edit
-//! mode, profile picker, settings, logs, safe mode, quit. The icon's colour
+//! mode, the layout page, profile picker, settings, logs, safe mode, quit.
+//! A left click on the icon opens the layout page; the menu is on the right
+//! button. The icon's colour
 //! and tooltip show the connection status, so colour is not the only signal
 //! (NFR-30).
 
@@ -10,7 +12,7 @@ use slipstream_model::snapshot::Connection;
 use tray_icon::menu::{
     CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
 };
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::controller::{controller, with_controller};
 
@@ -19,6 +21,7 @@ const POLL: Duration = Duration::from_millis(40);
 struct Items {
     overlays: CheckMenuItem,
     edit: CheckMenuItem,
+    layout: MenuItem,
     stream: CheckMenuItem,
     profiles: Vec<(MenuId, String)>,
     settings: MenuItem,
@@ -37,7 +40,8 @@ struct TrayState {
 
 impl Global for TrayState {}
 
-/// A 32 px status dot.
+/// A 32 px status dot. A placeholder until Slipstream has its own icon set:
+/// swap the disc for the app icon then, keeping a status colour on it.
 fn status_icon(connection: Connection) -> Option<Icon> {
     let (r, g, b) = match connection {
         Connection::Waiting => (140, 140, 150),
@@ -75,6 +79,7 @@ fn build_menu(profiles: &[String], active: &str, cx: &App) -> (Menu, Items) {
     let menu = Menu::new();
     let overlays = CheckMenuItem::new("Show overlays", true, visible, None);
     let edit = CheckMenuItem::new("Edit layout", true, editing, None);
+    let layout = MenuItem::new("Arrange widgets…", true, None);
     let stream = CheckMenuItem::new("Stream canvas", true, streaming, None);
     let submenu = Submenu::new("Profile", true);
     let mut profile_ids = Vec::new();
@@ -90,6 +95,7 @@ fn build_menu(profiles: &[String], active: &str, cx: &App) -> (Menu, Items) {
     let _ = menu.append_items(&[
         &overlays,
         &edit,
+        &layout,
         &stream,
         &submenu,
         &PredefinedMenuItem::separator(),
@@ -104,6 +110,7 @@ fn build_menu(profiles: &[String], active: &str, cx: &App) -> (Menu, Items) {
         Items {
             overlays,
             edit,
+            layout,
             stream,
             profiles: profile_ids,
             settings,
@@ -132,6 +139,7 @@ pub fn install(cx: &mut App) {
     let (menu, items) = build_menu(&profiles, &active, cx);
     let mut builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
         .with_tooltip("Slipstream: Waiting for iRacing");
     if let Some(icon) = status_icon(Connection::Waiting) {
         builder = builder.with_icon(icon);
@@ -156,10 +164,27 @@ pub fn install(cx: &mut App) {
         loop {
             cx.background_executor().timer(POLL).await;
             let events: Vec<MenuEvent> = MenuEvent::receiver().try_iter().collect();
-            if events.is_empty() {
+            // Drain every click, so none is left for the next poll.
+            let clicks: Vec<TrayIconEvent> = TrayIconEvent::receiver().try_iter().collect();
+            let opened = clicks.iter().any(|e| {
+                matches!(
+                    e,
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                )
+            });
+            if events.is_empty() && !opened {
                 continue;
             }
-            cx.update(|cx| events.into_iter().for_each(|e| handle(&e.id, cx)));
+            cx.update(|cx| {
+                events.into_iter().for_each(|e| handle(&e.id, cx));
+                if opened {
+                    crate::settings::open_layout(cx);
+                }
+            });
         }
     })
     .detach();
@@ -221,6 +246,8 @@ fn handle(id: &MenuId, cx: &mut App) {
         with_controller(cx, |c, cx| c.toggle_overlays(cx));
     } else if id == items.edit.id() {
         with_controller(cx, |c, cx| c.toggle_editing(cx));
+    } else if id == items.layout.id() {
+        crate::settings::open_layout(cx);
     } else if id == items.stream.id() {
         with_controller(cx, |c, cx| {
             let on = !c.config().stream.enabled;

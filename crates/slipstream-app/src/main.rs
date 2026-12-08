@@ -13,6 +13,7 @@
 mod controller;
 mod crash;
 mod hotkeys;
+mod layout_map;
 mod logging;
 mod overlay;
 mod paths;

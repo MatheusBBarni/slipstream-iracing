@@ -3,7 +3,7 @@
 //! position.
 
 use gpui_kit::{App, Bounds, DisplayId, Pixels};
-use slipstream_config::MonitorKey;
+use slipstream_config::{LogicalRect, MonitorKey};
 
 /// One monitor that can host a canvas.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,6 +20,45 @@ impl Screen {
     pub fn size(&self) -> (f64, f64) {
         (f64::from(self.key.width), f64::from(self.key.height))
     }
+
+    /// Top-left corner in global logical coordinates.
+    pub fn origin(&self) -> (f64, f64) {
+        (
+            f64::from(f32::from(self.bounds.origin.x)),
+            f64::from(f32::from(self.bounds.origin.y)),
+        )
+    }
+
+    /// The name the interface uses. `number` counts from 1 in [`screens`]
+    /// order, so the main screen is "Screen 1 (main)".
+    pub fn name(&self, number: usize) -> String {
+        if self.primary {
+            format!("Screen {number} (main)")
+        } else {
+            format!("Screen {number}")
+        }
+    }
+}
+
+/// `rect` on `from`, moved to the same relative place on `to` and kept
+/// inside it. The size is kept unless `to` is too small for it.
+pub fn rect_on_screen(rect: LogicalRect, from: &MonitorKey, to: &MonitorKey) -> LogicalRect {
+    let (fw, fh) = (
+        f64::from(from.width).max(1.0),
+        f64::from(from.height).max(1.0),
+    );
+    let (tw, th) = (f64::from(to.width), f64::from(to.height));
+    // Keep the centre's relative position, so a widget on the right edge of
+    // one screen lands on the right edge of the other.
+    let cx = (rect.x + rect.width / 2.0) / fw * tw;
+    let cy = (rect.y + rect.height / 2.0) / fh * th;
+    LogicalRect::new(
+        cx - rect.width / 2.0,
+        cy - rect.height / 2.0,
+        rect.width,
+        rect.height,
+    )
+    .clamped_inside(tw, th)
 }
 
 /// Every connected monitor, primary first.
@@ -57,4 +96,32 @@ pub fn screens(cx: &App) -> Vec<Screen> {
         .collect();
     out.sort_by_key(|s| !s.primary);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moved_rect_keeps_its_relative_place_and_size() {
+        let from = MonitorKey::new("a", 2560, 1440);
+        let to = MonitorKey::new("b", 1920, 1080);
+        // Top-right corner of a 1440p screen.
+        let rect = LogicalRect::new(2560.0 - 420.0, 0.0, 420.0, 300.0);
+        let moved = rect_on_screen(rect, &from, &to);
+        assert_eq!((moved.width, moved.height), (420.0, 300.0));
+        assert!((moved.x + moved.width - 1920.0).abs() < 60.0, "{moved:?}");
+        assert!(moved.y < 60.0, "{moved:?}");
+    }
+
+    #[test]
+    fn moved_rect_stays_inside_a_smaller_screen() {
+        let from = MonitorKey::new("a", 3840, 2160);
+        let to = MonitorKey::new("b", 1280, 720);
+        let rect = LogicalRect::new(3000.0, 1800.0, 1600.0, 900.0);
+        let moved = rect_on_screen(rect, &from, &to);
+        assert!(moved.x >= 0.0 && moved.y >= 0.0);
+        assert!(moved.x + moved.width <= 1280.0 + 1e-9);
+        assert!(moved.y + moved.height <= 720.0 + 1e-9);
+    }
 }

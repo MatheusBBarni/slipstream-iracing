@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::setting::{
     NumberFieldOptions, SettingField, SettingGroup, SettingItem, SettingPage, SettingSection,
     Settings, SettingsState,
@@ -28,12 +29,15 @@ use slipstream_widgets::settings::FieldKind;
 use slipstream_widgets::{default_hz, normalised_settings, schema_for};
 
 use crate::controller::{Controller, controller};
+use crate::layout_map::LayoutMap;
+use crate::screens::Screen;
 
-/// The open settings window and a widget to reveal in it.
+/// The open settings window and an item to reveal in it.
 #[derive(Default)]
 struct SettingsWindow {
     handle: Option<AnyWindowHandle>,
-    inspect: Option<String>,
+    /// A setting item to scroll to the next time the window renders.
+    reveal: Option<SharedString>,
 }
 
 impl Global for SettingsWindow {}
@@ -47,7 +51,14 @@ pub fn open(cx: &mut App) {
 
 /// Opens the settings window at a widget's page (EDIT-04).
 pub fn inspect(id: String, cx: &mut App) {
-    cx.default_global::<SettingsWindow>().inspect = Some(id);
+    cx.default_global::<SettingsWindow>().reveal = Some(format!("inspect-{id}").into());
+    open(cx);
+}
+
+/// Opens the settings window on the Layout page, to arrange widgets without
+/// the sim (EDIT-01).
+pub fn open_layout(cx: &mut App) {
+    cx.default_global::<SettingsWindow>().reveal = Some(LAYOUT_ITEM.into());
     open(cx);
 }
 
@@ -99,6 +110,7 @@ struct Drafts {
 pub struct SettingsView {
     state: Entity<SettingsState>,
     drafts: Entity<Drafts>,
+    layout_map: Entity<LayoutMap>,
     _observe: Option<gpui_kit::Subscription>,
 }
 
@@ -106,6 +118,7 @@ impl SettingsView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = cx.new(|cx| SettingsState::new(window, cx));
         let drafts = cx.new(|_| Drafts::default());
+        let layout_map = cx.new(LayoutMap::new);
         let observe = controller(cx).map(|c| cx.observe(&c, |_, _, cx| cx.notify()));
         // Closing the window keeps the app in the tray unless the user
         // turned that off (PLAT-32).
@@ -122,6 +135,7 @@ impl SettingsView {
         Self {
             state,
             drafts,
+            layout_map,
             _observe: observe,
         }
     }
@@ -1676,7 +1690,177 @@ fn schema_item(id: &str, field: &'static slipstream_widgets::SettingField) -> Se
     }
 }
 
-fn widget_page(instance: &WidgetInstance, title: String) -> SettingPage {
+/// The id of the layout map's item, revealed by [`open_layout`].
+const LAYOUT_ITEM: &str = "layout-map";
+
+/// A screen's name with its size, as the dropdowns and the map show it.
+fn screen_label(screen: &Screen, number: usize) -> String {
+    format!(
+        "{} · {}×{}",
+        screen.name(number),
+        screen.key.width,
+        screen.key.height
+    )
+}
+
+/// A dropdown that moves a widget to another screen. A widget whose screen
+/// is unplugged shows "Not connected" until the user picks one (PLAT-13).
+fn screen_item(
+    title: impl Into<SharedString>,
+    w: &WidgetInstance,
+    screens: &[Screen],
+) -> SettingItem {
+    let mut choices: Vec<(SharedString, SharedString)> = screens
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (i.to_string().into(), screen_label(s, i + 1).into()))
+        .collect();
+    if !screens.iter().any(|s| s.key == w.monitor) {
+        choices.push(("missing".into(), "Not connected".into()));
+    }
+    let (get, set) = (w.id.clone(), w.id.clone());
+    SettingItem::new(
+        title,
+        SettingField::dropdown(
+            choices,
+            move |cx| {
+                let monitor = widget(cx, &get, |w| Some(w.monitor.clone()));
+                read(cx, |c| {
+                    c.screens()
+                        .iter()
+                        .position(|s| Some(&s.key) == monitor.as_ref())
+                        .map(|i| SharedString::from(i.to_string()))
+                })
+                .unwrap_or_else(|| "missing".into())
+            },
+            move |value, cx| {
+                let Ok(index) = value.parse::<usize>() else {
+                    return;
+                };
+                let id = set.clone();
+                update(cx, move |c, cx| {
+                    if let Some(key) = c.screens().get(index).map(|s| s.key.clone()) {
+                        c.move_widget_to_screen(&id, &key, cx);
+                    }
+                });
+            },
+        ),
+    )
+}
+
+/// Widgets > Layout: every screen and widget on one map, to arrange them
+/// before driving, with or without the sim (EDIT-01, EDIT-03, EDIT-05).
+fn layout_page(map: &Entity<LayoutMap>, screens: &[Screen], cx: &App) -> SettingPage {
+    let tools = SettingGroup::new().item(SettingItem::render(|_, _, cx| {
+        let (editing, can_undo, can_redo, shortcut) = read(cx, |c| {
+            (
+                c.is_editing(),
+                c.can_undo(),
+                c.can_redo(),
+                c.config().hotkeys.toggle_edit_mode.clone(),
+            )
+        });
+        let edit_tip = if shortcut.trim().is_empty() {
+            "Shows the widgets on your screens to move and resize them there.".to_owned()
+        } else {
+            format!("Shows the widgets on your screens to move and resize them there. Shortcut: {shortcut}")
+        };
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                button("layout-edit", if editing { "Done editing" } else { "Edit on screen" })
+                    .tooltip(edit_tip)
+                    .on_click(|_, _, cx| update(cx, |c, cx| c.toggle_editing(cx))),
+            )
+            .child(
+                button("layout-add", "Add widget").dropdown_menu(|menu, _, _| {
+                    WidgetKind::ALL.into_iter().fold(menu, |menu, kind| {
+                        menu.item(PopupMenuItem::new(kind.display_name()).on_click(
+                            move |_, _, cx| {
+                                update(cx, move |c, cx| {
+                                    if let Some(key) = c.screens().first().map(|s| s.key.clone()) {
+                                        c.add_widget(kind, &key, cx);
+                                    }
+                                });
+                            },
+                        ))
+                    })
+                }),
+            )
+            .child(
+                Button::new("layout-undo")
+                    .small()
+                    .ghost()
+                    .label("Undo")
+                    .disabled(!can_undo)
+                    .on_click(|_, _, cx| update(cx, |c, cx| c.undo(cx))),
+            )
+            .child(
+                Button::new("layout-redo")
+                    .small()
+                    .ghost()
+                    .label("Redo")
+                    .disabled(!can_redo)
+                    .on_click(|_, _, cx| update(cx, |c, cx| c.redo(cx))),
+            )
+    }));
+
+    let map = map.clone();
+    let canvas = SettingGroup::new()
+        .title("Screens")
+        .description(
+            "Drag a widget to move it, onto another screen too. Double-click a widget to open its settings. New widgets go on the main screen.",
+        )
+        .item(
+            SettingItem::render(move |_, _, _| div().w_full().child(map.clone()))
+                .id(SharedString::from(LAYOUT_ITEM)),
+        )
+        .item(SettingItem::render(|_, _, cx| {
+            let missing = read(cx, |c| {
+                c.active().map_or(0, |p| {
+                    p.widgets
+                        .iter()
+                        .filter(|w| !c.screens().iter().any(|s| s.key == w.monitor))
+                        .count()
+                })
+            });
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .when(missing == 1, |el| {
+                    el.child("1 widget is on a screen that is not connected. Choose a screen for it below.")
+                })
+                .when(missing > 1, |el| {
+                    el.child(format!(
+                        "{missing} widgets are on a screen that is not connected. Choose a screen for them below."
+                    ))
+                })
+        }));
+
+    let widgets = active_widgets(cx);
+    let mut list = SettingGroup::new()
+        .title("Screen for each widget")
+        .description("The same moves as the map, from the keyboard.");
+    if widgets.is_empty() {
+        list = list.item(SettingItem::render(|_, _, cx| {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("No widgets yet. Use Add widget to place one on the main screen.")
+        }));
+    }
+    for w in &widgets {
+        list = list.item(screen_item(widget_title(w, &widgets), w, screens));
+    }
+
+    SettingPage::new("Layout")
+        .resettable(false)
+        .description("Place your widgets on your screens. Changes apply straight away.")
+        .groups([tools, canvas, list])
+}
+
+fn widget_page(instance: &WidgetInstance, title: String, screens: &[Screen]) -> SettingPage {
     let id = instance.id.clone();
     let kind: WidgetKind = instance.kind;
     let i = |s: &str| (id.clone(), s.to_owned());
@@ -1703,6 +1887,7 @@ fn widget_page(instance: &WidgetInstance, title: String) -> SettingPage {
             )
             .id(SharedString::from(format!("inspect-{}", e1))),
         )
+        .item(screen_item("Screen", instance, screens))
         .item(SettingItem::new(
             "Locked",
             SettingField::switch(
@@ -1815,36 +2000,46 @@ fn widget_page(instance: &WidgetInstance, title: String) -> SettingPage {
         .groups([placement, settings, danger])
 }
 
-fn widget_pages(cx: &App) -> Vec<SettingPage> {
-    let widgets: Vec<WidgetInstance> = read(cx, |c| {
+fn active_widgets(cx: &App) -> Vec<WidgetInstance> {
+    read(cx, |c| {
         c.active().map(|p| p.widgets.clone()).unwrap_or_default()
-    });
-    let mut pages = Vec::with_capacity(widgets.len());
-    for w in &widgets {
-        let same = widgets.iter().filter(|o| o.kind == w.kind).count();
-        let mut title = w.kind.display_name().to_owned();
-        if same > 1 {
-            title = format!("{title} ({})", w.id);
-        }
-        if !w.enabled {
-            title.push_str(" · off");
-        }
-        pages.push(widget_page(w, title));
+    })
+}
+
+/// The name a widget goes by in the sidebar and the Layout list: its kind,
+/// its id when the profile has more than one of that kind, and "off" in
+/// words, so the state is not shown by dimming alone (NFR-30).
+fn widget_title(w: &WidgetInstance, widgets: &[WidgetInstance]) -> String {
+    let same = widgets.iter().filter(|o| o.kind == w.kind).count();
+    let mut title = w.kind.display_name().to_owned();
+    if same > 1 {
+        title = format!("{title} ({})", w.id);
     }
-    pages
+    if !w.enabled {
+        title.push_str(" · off");
+    }
+    title
+}
+
+fn widget_pages(screens: &[Screen], cx: &App) -> Vec<SettingPage> {
+    let widgets = active_widgets(cx);
+    widgets
+        .iter()
+        .map(|w| widget_page(w, widget_title(w, &widgets), screens))
+        .collect()
 }
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Reveal a widget the overlay asked for (double-click in edit mode).
-        if let Some(id) = cx.default_global::<SettingsWindow>().inspect.take() {
+        // Reveal what was asked for: a widget (double-click in edit mode or
+        // on the layout map) or the Layout page (tray).
+        if let Some(item) = cx.default_global::<SettingsWindow>().reveal.take() {
             let state = self.state.clone();
             window.defer(cx, move |_, cx| {
-                state.update(cx, |s, cx| {
-                    s.reveal_item(SharedString::from(format!("inspect-{id}")), cx)
-                });
+                state.update(cx, |s, cx| s.reveal_item(item, cx));
             });
         }
+        let screens: Vec<Screen> = read(cx, |c| c.screens().to_vec());
         let theme = cx.theme().clone();
         let settings = Settings::new("slipstream-settings")
             .state(&self.state)
@@ -1855,7 +2050,12 @@ impl Render for SettingsView {
             .page(theme_page())
             .page(hotkeys_page())
             .page(advanced_page())
-            .section(SettingSection::new("Widgets").pages(widget_pages(cx)));
+            .section(
+                SettingSection::new("Widgets").pages(
+                    std::iter::once(layout_page(&self.layout_map, &screens, cx))
+                        .chain(widget_pages(&screens, cx)),
+                ),
+            );
         div()
             .size_full()
             .bg(theme.background)

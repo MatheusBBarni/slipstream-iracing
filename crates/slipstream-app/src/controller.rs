@@ -32,7 +32,7 @@ use slipstream_win::{InputMode, NativeWindow};
 use crate::crash;
 use crate::overlay::OverlayCanvas;
 use crate::paths;
-use crate::screens::{Screen, screens};
+use crate::screens::{Screen, rect_on_screen, screens};
 use crate::stream::{self, StreamView};
 use crate::updates::{self, UpdateState};
 
@@ -116,6 +116,9 @@ pub struct Controller {
     /// The window in front when edit mode started (usually the sim). Edit
     /// mode activates the canvases, so leaving it gives the foreground back.
     foreground_before_edit: Option<slipstream_win::NativeWindow>,
+    /// Edit mode switched to sample data because no sim was running, and
+    /// switches back to the live sim when it ends (EDIT-05).
+    sample_for_edit: bool,
     overlays_visible: bool,
     safe_mode: bool,
     status: ServiceStatus,
@@ -294,6 +297,7 @@ impl Controller {
             history: History::new(active),
             editing: false,
             foreground_before_edit: None,
+            sample_for_edit: false,
             overlays_visible: true,
             safe_mode,
             status: ServiceStatus::default(),
@@ -384,6 +388,11 @@ impl Controller {
 
     pub fn status(&self) -> &ServiceStatus {
         &self.status
+    }
+
+    /// Connected monitors, the main one first.
+    pub fn screens(&self) -> &[Screen] {
+        &self.screens
     }
 
     pub fn is_editing(&self) -> bool {
@@ -1046,6 +1055,39 @@ impl Controller {
         });
     }
 
+    /// Moves a widget to another monitor, keeping its relative position, as
+    /// one undo step. Its size is kept, shrunk only if the monitor is smaller.
+    pub fn move_widget_to_screen(
+        &mut self,
+        id: &str,
+        monitor: &MonitorKey,
+        cx: &mut Context<Self>,
+    ) {
+        self.edit_widget(id, cx, |widget| {
+            if &widget.monitor == monitor {
+                return;
+            }
+            widget.rect = rect_on_screen(widget.rect, &widget.monitor, monitor);
+            widget.monitor = monitor.clone();
+        });
+    }
+
+    /// Places a widget at `rect` on `monitor`, as one undo step (the layout
+    /// map in settings).
+    pub fn place_widget(
+        &mut self,
+        id: &str,
+        monitor: &MonitorKey,
+        rect: slipstream_config::LogicalRect,
+        cx: &mut Context<Self>,
+    ) {
+        let (width, height) = (f64::from(monitor.width), f64::from(monitor.height));
+        self.edit_widget(id, cx, |widget| {
+            widget.monitor = monitor.clone();
+            widget.rect = rect.clamped_inside(width, height);
+        });
+    }
+
     /// Adds a widget of `kind` to `monitor`, centred (EDIT-03).
     pub fn add_widget(&mut self, kind: WidgetKind, monitor: &MonitorKey, cx: &mut Context<Self>) {
         let (w, h) = kind.default_size();
@@ -1144,8 +1186,17 @@ impl Controller {
         self.editing = editing;
         if editing {
             self.foreground_before_edit = slipstream_win::foreground_window();
+            // EDIT-05: with no sim running, widgets show sample data so the
+            // layout can be built before a session.
+            if self.status.connection == Connection::Waiting && self.replay_path.is_none() {
+                self.use_mock(cx);
+                self.sample_for_edit = true;
+            }
         } else {
             self.save_now(cx);
+            if self.sample_for_edit {
+                self.use_live(cx);
+            }
         }
         self.apply(cx);
         self.style_canvases(cx);
@@ -1399,11 +1450,13 @@ impl Controller {
                 path.clone(),
             )));
         }
+        self.sample_for_edit = false;
         self.replay_path = Some(path);
         cx.notify();
     }
 
     pub fn use_live(&mut self, cx: &mut Context<Self>) {
+        self.sample_for_edit = false;
         if let Some(service) = &self.service {
             service.send(ServiceCommand::SetSource(SourceRequest::Live));
         }
@@ -1412,6 +1465,7 @@ impl Controller {
     }
 
     pub fn use_mock(&mut self, cx: &mut Context<Self>) {
+        self.sample_for_edit = false;
         if let Some(service) = &self.service {
             service.send(ServiceCommand::SetSource(SourceRequest::Mock));
         }
