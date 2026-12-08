@@ -1,0 +1,26 @@
+---
+import Icon from "./Icon.astro";
+import { RELEASES_URL, REPO_URL } from "../lib/site";
+---
+<section class="section">
+  <div class="container">
+    <div class="oss panel">
+      <div class="oss-checker" aria-hidden="true"></div>
+      <div class="oss-copy">
+        <p class="eyebrow">Open source</p>
+        <h2>Made in the open</h2>
+        <p>
+          Anyone can read the code, report a bug or suggest a change on GitHub. You don't need
+          iRacing to help: every widget can run on recorded telemetry.
+        </p>
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href={REPO_URL}>
+          <Icon name="github" />
+          View on GitHub
+        </a>
+        <a class="btn btn-ghost btn-lg" href={RELEASES_URL}>All releases</a>
+      </div>
+    </div>
+  </div>
+</section>

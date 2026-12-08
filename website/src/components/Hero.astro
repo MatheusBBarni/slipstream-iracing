@@ -1,0 +1,41 @@
+---
+import Hud from "./Hud.astro";
+import Icon from "./Icon.astro";
+import { RELEASES_URL, REPO_URL } from "../lib/site";
+---
+<section class="hero" id="top">
+  <div class="hero-checker" aria-hidden="true"></div>
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">iRacing overlay suite</p>
+      <h1>
+        <span>Native performance.</span>
+        <span class="h1-accent">Race-ready information.</span>
+      </h1>
+      <p class="lede">
+        Slipstream puts your lap times, standings, relative, fuel and more on top of iRacing.
+        It runs natively on Windows instead of inside a hidden web browser, as many overlays do,
+        so it takes very little from your processor, memory and graphics card.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href={RELEASES_URL} data-download="setup">
+          <Icon name="download" />
+          Download for Windows
+        </a>
+        <a class="btn btn-ghost btn-lg" href={REPO_URL}>
+          <Icon name="github" />
+          View the source
+        </a>
+      </div>
+      <p class="release-line" data-release-line aria-live="polite">Free for Windows 10 and 11. Early preview.</p>
+    </div>
+    <Hud />
+  </div>
+
+  <ul class="container trust-row">
+    <li><Icon name="heart" />Free and open source</li>
+    <li><Icon name="bolt" />Runs natively on Windows</li>
+    <li><Icon name="shield" />Reads iRacing's official telemetry only</li>
+    <li><Icon name="user-off" />No account, no tracking</li>
+  </ul>
+</section>

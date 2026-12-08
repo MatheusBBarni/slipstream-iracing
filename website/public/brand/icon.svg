@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Slipstream app icon</title>
+  <desc id="desc">Italic white S monogram with violet racing-grid accents on a graphite rounded square.</desc>
+  <rect x="14" y="14" width="484" height="484" rx="92" fill="#0B0F14" stroke="#7C3AED" stroke-width="8"/>
+  <text x="118" y="392" fill="#F8FAFC" font-family="'Exo 2', 'Arial', sans-serif" font-size="345" font-style="italic" font-weight="800" letter-spacing="-30">S</text>
+  <g fill="#7C3AED">
+    <path d="M95 112h62l-38 50H57z"/>
+    <path d="M170 112h62l-38 50h-62z" fill="#A78BFA"/>
+    <path d="M57 175h62l-38 50H19z" fill="#A78BFA"/>
+    <path d="M132 175h62l-38 50H94z"/>
+  </g>
+</svg>

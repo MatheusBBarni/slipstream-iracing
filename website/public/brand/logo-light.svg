@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 220" role="img" aria-labelledby="title desc">
+  <title id="title">Slipstream</title>
+  <desc id="desc">Slipstream wordmark with an italic S monogram for light backgrounds.</desc>
+  <text x="45" y="166" fill="#0B0F14" font-family="'Exo 2', 'Arial', sans-serif" font-size="174" font-style="italic" font-weight="800" letter-spacing="-15">S</text>
+  <g fill="#7C3AED">
+    <path d="M50 48h30L63 76H33z"/>
+    <path d="M87 48h30L100 76H70z" fill="#A78BFA"/>
+    <path d="M32 84h30L45 112H15z" fill="#A78BFA"/>
+    <path d="M69 84h30l-17 28H52z"/>
+  </g>
+  <text x="245" y="119" fill="#0B0F14" font-family="'Exo 2', 'Arial', sans-serif" font-size="102" font-style="italic" font-weight="800" letter-spacing="-3">Slipstream</text>
+  <text x="251" y="165" fill="#6B7280" font-family="Inter, 'Arial', sans-serif" font-size="21" font-weight="600" letter-spacing="8">IRACING OVERLAY SUITE</text>
+  <path d="M245 184H693" stroke="#7C3AED" stroke-width="4"/>
+</svg>

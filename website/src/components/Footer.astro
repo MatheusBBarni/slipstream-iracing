@@ -1,0 +1,24 @@
+---
+import Logo from "./Logo.astro";
+import { CHANGELOG_URL, ISSUES_URL, RELEASES_URL, REPO_URL } from "../lib/site";
+---
+<footer class="site-footer">
+  <div class="container footer-grid">
+    <div>
+      <Logo />
+      <p class="footer-tag">iRacing overlay suite</p>
+    </div>
+    <ul class="footer-links">
+      <li><a href={REPO_URL}>Source code</a></li>
+      <li><a href={RELEASES_URL}>Releases</a></li>
+      <li><a href={CHANGELOG_URL}>Changelog</a></li>
+      <li><a href={ISSUES_URL}>Report a bug</a></li>
+    </ul>
+    <p class="legal">
+      Slipstream is an independent project for iRacing. It is not affiliated with or endorsed by
+      iRacing.com Motorsport Simulations. The widget designs follow{" "}
+      <a href="https://github.com/tariknz/irdashies">irDashies</a> (MIT). Slipstream is released
+      under the MIT or Apache-2.0 licence.
+    </p>
+  </div>
+</footer>

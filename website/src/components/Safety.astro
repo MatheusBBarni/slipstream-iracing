@@ -1,0 +1,21 @@
+---
+import Icon from "./Icon.astro";
+---
+<section class="section" id="safety">
+  <div class="container safety">
+    <div class="safety-badge" aria-hidden="true"><Icon name="shield" /></div>
+    <div>
+      <p class="eyebrow">Your account</p>
+      <h2>Safe to use with iRacing</h2>
+      <p class="section-lede">
+        Slipstream reads the telemetry that iRacing shares through its official SDK, the same data
+        every telemetry app uses. It never changes the sim, its memory or its files.
+      </p>
+      <ul class="checks">
+        <li><Icon name="check" />Goes online only to check for updates, which you can turn off, and to send crash reports, which stay off unless you turn them on.</li>
+        <li><Icon name="check" />Never records or sends driver names or iRacing customer IDs.</li>
+        <li><Icon name="check" />Keeps your settings and logs on your PC, in <code>%APPDATA%\Slipstream</code>.</li>
+      </ul>
+    </div>
+  </div>
+</section>

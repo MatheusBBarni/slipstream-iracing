@@ -1,0 +1,20 @@
+{
+  "name": "slipstream-website",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@fontsource/exo-2": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "astro": "^7.4.14"
+  }
+}

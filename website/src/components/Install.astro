@@ -1,0 +1,83 @@
+---
+import Icon from "./Icon.astro";
+import { BUILD_COMMANDS, RELEASES_URL, WINGET_COMMAND } from "../lib/site";
+
+const steps = [
+  ["Set iRacing to borderless", "In iRacing's graphics options, choose borderless windowed. Overlays can't show over exclusive fullscreen."],
+  ["Start Slipstream", "It waits in the system tray and shows your widgets when you get in the car."],
+  ["Set up your screen", "Open edit mode from the tray icon, pick a layout and move the widgets where you want them."],
+];
+---
+<section class="section section-alt" id="install">
+  <div class="container">
+    <p class="eyebrow">Install</p>
+    <h2>Get Slipstream</h2>
+    <p class="section-lede">
+      Downloads come from GitHub Releases. The installer needs no admin rights and keeps Slipstream
+      up to date.
+    </p>
+
+    <div class="install-grid">
+      <article class="panel install-card install-main">
+        <span class="badge">Recommended</span>
+        <h3>Installer</h3>
+        <p>Run it and Slipstream starts in the system tray. Updates install from inside the app.</p>
+        <a class="btn btn-primary" href={RELEASES_URL} data-download="setup">
+          <Icon name="download" />
+          Download installer
+        </a>
+        <p class="card-meta" data-release-meta></p>
+      </article>
+
+      <article class="panel install-card">
+        <h3>winget</h3>
+        <p>Windows' own package manager. Open a terminal and run:</p>
+        <div class="code">
+          <code>{WINGET_COMMAND}</code>
+          <button class="copy" type="button" data-copy={WINGET_COMMAND} aria-label="Copy the winget command">
+            <Icon name="copy" />
+          </button>
+        </div>
+        <p class="card-meta">Available once the first stable version is out.</p>
+      </article>
+
+      <article class="panel install-card">
+        <h3>Portable zip</h3>
+        <p>Nothing to install and no automatic updates. Unzip it anywhere and run <code>Slipstream.exe</code>.</p>
+        <a class="btn btn-ghost" href={RELEASES_URL} data-download="portable">
+          <Icon name="zip" />
+          Download zip
+        </a>
+      </article>
+
+      <article class="panel install-card">
+        <h3>Build it yourself</h3>
+        <p>For developers, with <a href="https://rustup.rs/">Rust</a> installed. It also builds on macOS and Linux to play back recorded telemetry.</p>
+        <div class="code code-block">
+          <pre><code>{BUILD_COMMANDS}</code></pre>
+          <button class="copy" type="button" data-copy={BUILD_COMMANDS} aria-label="Copy the build commands">
+            <Icon name="copy" />
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <ol class="steps">
+      {steps.map(([title, text], i) => (
+        <li>
+          <span class="step-n" aria-hidden="true">{i + 1}</span>
+          <div>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
+
+    <p class="requirements">
+      <strong>Requirements:</strong> Windows 10 (22H2) or Windows 11, 64-bit. Early versions may not
+      be signed yet, so Windows SmartScreen can show a warning. Choose <em>More info</em>, then{" "}
+      <em>Run anyway</em>.
+    </p>
+  </div>
+</section>

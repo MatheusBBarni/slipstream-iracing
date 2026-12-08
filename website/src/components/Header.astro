@@ -1,0 +1,24 @@
+---
+import Logo from "./Logo.astro";
+import Icon from "./Icon.astro";
+import { REPO_URL } from "../lib/site";
+---
+<header class="site-header">
+  <div class="container nav">
+    <Logo />
+    <nav aria-label="Main">
+      <ul class="nav-links">
+        <li><a href="#widgets">Widgets</a></li>
+        <li><a href="#performance">Performance</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#faq">FAQ</a></li>
+      </ul>
+    </nav>
+    <div class="nav-actions">
+      <a class="icon-link" href={REPO_URL} aria-label="Slipstream on GitHub">
+        <Icon name="github" />
+      </a>
+      <a class="btn btn-primary btn-sm" href="#install">Download</a>
+    </div>
+  </div>
+</header>
