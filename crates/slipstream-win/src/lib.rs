@@ -95,7 +95,8 @@ pub use crash::install_crash_dumps;
 #[cfg(windows)]
 pub use imp::{
     SingleInstance, acquire_single_instance, apply_overlay_style, exclusive_fullscreen_active,
-    fit_to_monitor, is_autostart_enabled, monitors, reassert_topmost, set_autostart,
+    fit_to_monitor, foreground_window, is_autostart_enabled, monitors, reassert_topmost,
+    restore_foreground, set_autostart,
 };
 
 #[cfg(not(windows))]
@@ -120,6 +121,14 @@ mod fallback {
 
     pub fn exclusive_fullscreen_active() -> bool {
         false
+    }
+
+    pub fn foreground_window() -> Option<NativeWindow> {
+        None
+    }
+
+    pub fn restore_foreground(_: NativeWindow) -> Result<(), WinError> {
+        Err(WinError::Unsupported)
     }
 
     /// Held for the life of the process.

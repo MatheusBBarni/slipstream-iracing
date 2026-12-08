@@ -42,7 +42,8 @@ impl TelemetrySource for LiveSource {
 #[cfg(windows)]
 mod imp {
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::time::{Duration, Instant};
 
     use pitwall::{WaitResult, WindowsConnection};
     use tokio::task::JoinHandle;
@@ -58,6 +59,26 @@ mod imp {
     const WAIT: Duration = Duration::from_millis(100);
     /// Upper bound for the session YAML; anything larger is a corrupt header.
     const MAX_SESSION_LEN: usize = 16 * 1024 * 1024;
+    /// With no new tick for this long the sim is gone, even if its status bit
+    /// is still set: a killed or crashed iRacing never clears it, and the
+    /// mapping stays alive while we hold it. The SDK uses the same 30 s rule.
+    const STALE_AFTER: Duration = Duration::from_secs(30);
+    /// The tick a stale connection stopped at, so a reconnect to the same
+    /// dead mapping is refused until the tick moves. `i64::MIN` means none.
+    static STALE_TICK: AtomicI64 = AtomicI64::new(i64::MIN);
+
+    /// The newest tick count across the sim's rotating buffers.
+    fn latest_tick(conn: &WindowsConnection) -> i32 {
+        let header = conn.header();
+        let count = usize::try_from(header.num_buf)
+            .unwrap_or(0)
+            .min(header.var_buf.len());
+        header.var_buf[..count]
+            .iter()
+            .map(|b| b.tick_count)
+            .max()
+            .unwrap_or(0)
+    }
 
     pub(super) fn connect() -> Result<LiveSource, TelemetryError> {
         let conn = WindowsConnection::try_connect().map_err(|err| {
@@ -68,6 +89,13 @@ mod imp {
                 "iRacing is not in a session".to_owned(),
             ));
         }
+        let tick = latest_tick(&conn);
+        if STALE_TICK.load(Ordering::Relaxed) == i64::from(tick) {
+            return Err(TelemetryError::Unavailable(
+                "iRacing stopped sending data".to_owned(),
+            ));
+        }
+        STALE_TICK.store(i64::MIN, Ordering::Relaxed);
         let (decoder, layout_key) = build_decoder(&conn);
         tracing::info!(
             vars = decoder.catalog().len(),
@@ -82,6 +110,8 @@ mod imp {
                 layout_key,
                 session_revision: None,
                 row: Vec::new(),
+                last_tick: tick,
+                last_tick_at: Instant::now(),
             },
         })
     }
@@ -112,6 +142,9 @@ mod imp {
         session_revision: Option<i32>,
         /// Reused copy of the latest row.
         row: Vec<u8>,
+        /// The newest tick seen, and when it last moved.
+        last_tick: i32,
+        last_tick_at: Instant,
     }
 
     impl Inner {
@@ -138,6 +171,16 @@ mod imp {
 
                 if self.conn.header().status & STATUS_CONNECTED == 0 {
                     tracing::info!("iRacing closed the session");
+                    return Ok(None);
+                }
+
+                let tick = latest_tick(&self.conn);
+                if tick != self.last_tick {
+                    self.last_tick = tick;
+                    self.last_tick_at = Instant::now();
+                } else if self.last_tick_at.elapsed() >= STALE_AFTER {
+                    tracing::info!("no data from iRacing for 30 s; treating it as closed");
+                    STALE_TICK.store(i64::from(tick), Ordering::Relaxed);
                     return Ok(None);
                 }
 

@@ -7,8 +7,10 @@
 //! reviews the files in Settings > Advanced and sends them, which needs
 //! crash reports turned on (opt-in) and a build with a report endpoint.
 //!
-//! Logs never contain driver names or customer IDs (NFR-24), so the log tail
-//! is safe to include. A minidump holds thread stacks, which can contain
+//! Logs never contain driver names or customer IDs (NFR-24), and the user's
+//! profile folder is replaced with `%USERPROFILE%` in the copied log tail. A
+//! panic a widget boundary catches (NFR-11) is logged, not reported, since the
+//! app keeps running. A minidump holds thread stacks, which can contain
 //! fragments of text the app was drawing; the settings page says so.
 
 use std::fs;
@@ -38,6 +40,16 @@ pub fn install(crashes: PathBuf, logs: Option<PathBuf>) {
     }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if slipstream_widgets::widget::panic_is_caught() {
+            // A widget boundary catches this one and the app keeps running
+            // (NFR-11): log it, but it is not a crash.
+            let location = info
+                .location()
+                .map(|l| format!("{}:{}", l.file(), l.line()))
+                .unwrap_or_default();
+            tracing::error!(message = %panic_message(info), %location, "widget panicked");
+            return;
+        }
         if let Err(error) = write_report(&crashes, logs.as_deref(), info) {
             eprintln!("could not write a crash report: {error}");
         }
@@ -56,10 +68,10 @@ fn panic_message(info: &PanicHookInfo<'_>) -> String {
 
 fn write_report(dir: &Path, logs: Option<&Path>, info: &PanicHookInfo<'_>) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
-    let secs = SystemTime::now()
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
         .unwrap_or_default();
+    let secs = now.as_secs();
     let location = info
         .location()
         .map(|l| format!("{}:{}", l.file(), l.line()))
@@ -73,8 +85,30 @@ fn write_report(dir: &Path, logs: Option<&Path>, info: &PanicHookInfo<'_>) -> st
         &std::backtrace::Backtrace::force_capture().to_string(),
         &logs.map(log_tail).unwrap_or_default(),
     );
-    let mut file = fs::File::create(dir.join(format!("crash-{secs}.txt")))?;
+    let mut file = create_unique(dir, now.as_millis())?;
     file.write_all(report.as_bytes())
+}
+
+/// Creates `crash-<millis>.txt`, or `crash-<millis>-<n>.txt` when that name
+/// is taken, so two panics close together never overwrite each other.
+fn create_unique(dir: &Path, millis: u128) -> std::io::Result<fs::File> {
+    let open = |name: String| {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dir.join(name))
+    };
+    let mut result = open(format!("crash-{millis}.txt"));
+    let mut n = 1;
+    while n < 100
+        && result
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists)
+    {
+        result = open(format!("crash-{millis}-{n}.txt"));
+        n += 1;
+    }
+    result
 }
 
 fn format_report(
@@ -123,7 +157,26 @@ fn log_tail(dir: &Path) -> Vec<String> {
     };
     let lines: Vec<String> = BufReader::new(file).lines().map_while(Result::ok).collect();
     let start = lines.len().saturating_sub(LOG_TAIL);
-    lines[start..].to_vec()
+    let home = dirs::home_dir().map(|h| h.display().to_string());
+    lines[start..]
+        .iter()
+        .map(|line| scrub(line, home.as_deref()))
+        .collect()
+}
+
+/// Replaces the user's profile folder, which holds their Windows account
+/// name, with `%USERPROFILE%` (PKG-07: no personal data in reports). Debug
+/// formatting doubles backslashes, so both spellings are replaced.
+fn scrub(line: &str, home: Option<&str>) -> String {
+    let Some(home) = home.filter(|h| h.len() > 3) else {
+        return line.to_owned();
+    };
+    let escaped = home.replace('\\', "\\\\");
+    let mut out = line.to_owned();
+    if escaped != home {
+        out = out.replace(&escaped, "%USERPROFILE%");
+    }
+    out.replace(home, "%USERPROFILE%")
 }
 
 /// A saved report file.
@@ -227,6 +280,17 @@ mod tests {
         assert_eq!(delete_all(&dir), 2);
         assert!(pending(&dir).is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scrub_hides_the_profile_folder_in_both_spellings() {
+        let home = r"C:\Users\Jane Doe";
+        let line = r#"saved path="C:\\Users\\Jane Doe\\AppData" and C:\Users\Jane Doe\x"#;
+        assert_eq!(
+            scrub(line, Some(home)),
+            r#"saved path="%USERPROFILE%\\AppData" and %USERPROFILE%\x"#
+        );
+        assert_eq!(scrub("plain", None), "plain");
     }
 
     #[test]

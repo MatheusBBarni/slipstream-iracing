@@ -113,6 +113,9 @@ pub struct Controller {
     profiles: Vec<Profile>,
     history: History<Profile>,
     editing: bool,
+    /// The window in front when edit mode started (usually the sim). Edit
+    /// mode activates the canvases, so leaving it gives the foreground back.
+    foreground_before_edit: Option<slipstream_win::NativeWindow>,
     overlays_visible: bool,
     safe_mode: bool,
     status: ServiceStatus,
@@ -290,6 +293,7 @@ impl Controller {
             profiles,
             history: History::new(active),
             editing: false,
+            foreground_before_edit: None,
             overlays_visible: true,
             safe_mode,
             status: ServiceStatus::default(),
@@ -1138,11 +1142,19 @@ impl Controller {
             return;
         }
         self.editing = editing;
-        if !editing {
+        if editing {
+            self.foreground_before_edit = slipstream_win::foreground_window();
+        } else {
             self.save_now(cx);
         }
         self.apply(cx);
         self.style_canvases(cx);
+        if !editing
+            && let Some(previous) = self.foreground_before_edit.take()
+            && let Err(error) = slipstream_win::restore_foreground(previous)
+        {
+            tracing::debug!(%error, "could not give the foreground back after edit mode");
+        }
     }
 
     pub fn toggle_editing(&mut self, cx: &mut Context<Self>) {
@@ -1175,6 +1187,11 @@ impl Controller {
         else {
             return;
         };
+        // save_now writes only the active profile: flush a pending save of
+        // the current one before it stops being active.
+        if self.save_task.is_some() {
+            self.save_now(cx);
+        }
         self.history = History::new(profile.clone());
         self.update_config(cx, |c| c.active_profile = profile.name);
         self.apply(cx);
@@ -1284,6 +1301,13 @@ impl Controller {
             {
                 c.stream.profile = Some(name.clone());
             }
+            // The store renamed the rules on disk; keep memory in step so the
+            // next save does not write the old name back.
+            for rule in &mut c.auto_switch {
+                if rule.profile.eq_ignore_ascii_case(&old) {
+                    rule.profile = name.clone();
+                }
+            }
             c.active_profile = name;
         });
     }
@@ -1306,8 +1330,21 @@ impl Controller {
             .profile
             .as_ref()
             .is_some_and(|p| p.eq_ignore_ascii_case(name));
-        if streamed {
-            self.update_config(cx, |c| c.stream.profile = None);
+        let has_rules = self
+            .config
+            .auto_switch
+            .iter()
+            .any(|rule| rule.profile.eq_ignore_ascii_case(name));
+        if streamed || has_rules {
+            // The store dropped the rules on disk; keep memory in step so the
+            // next save does not write them back.
+            self.update_config(cx, |c| {
+                if streamed {
+                    c.stream.profile = None;
+                }
+                c.auto_switch
+                    .retain(|rule| !rule.profile.eq_ignore_ascii_case(name));
+            });
         }
         if name.eq_ignore_ascii_case(&self.config.active_profile)
             && let Some(first) = self.profiles.first().map(|p| p.name.clone())

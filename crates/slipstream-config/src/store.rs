@@ -383,7 +383,9 @@ impl ConfigStore {
             Outcome::Loaded(config) => config,
             Outcome::Absent => AppConfig::default(),
             Outcome::Unrecoverable { corrupt, reason } => {
-                tracing::warn!(?corrupt, %reason, "config unreadable, using defaults");
+                // The reason can quote the file, friends' customer IDs included (NFR-24):
+                // it goes to the user in the notice, never to the log.
+                tracing::warn!(?corrupt, "config unreadable, using defaults");
                 notices.push(LoadNotice::ResetToDefaults { corrupt, reason });
                 AppConfig::default()
             }
@@ -414,39 +416,59 @@ impl ConfigStore {
     /// [`ConfigError::Io`] when the file system fails.
     pub fn load_profiles(&self) -> Result<Loaded<Vec<Profile>>, ConfigError> {
         let mut notices = Vec::new();
-        let mut profiles: Vec<Profile> = Vec::new();
+        let mut loaded: Vec<(PathBuf, String, Profile)> = Vec::new();
         for path in self.profile_files()? {
             let stem = file_stem(&path);
             let prefix = profile_prefix(&stem);
             match self.load_document::<Profile>(&path, &prefix, &mut notices)? {
                 Outcome::Absent => {}
                 Outcome::Unrecoverable { corrupt, reason } => {
-                    tracing::warn!(?corrupt, %reason, "profile unreadable, skipped");
+                    tracing::warn!(?corrupt, "profile unreadable, skipped");
                     notices.push(LoadNotice::ProfileDropped { corrupt, reason });
                 }
                 Outcome::Loaded(mut profile) => {
                     if validate_profile_name(&profile.name).is_err() {
                         profile.name = stem.clone();
                     }
-                    let taken: Vec<String> = profiles
-                        .iter()
-                        .map(|p| profile_file_stem(&p.name))
-                        .collect();
-                    if taken.contains(&profile_file_stem(&profile.name)) {
-                        profile.name = unique_name(&profile.name, &taken);
-                    }
-                    // Keep the file name in step with the profile name.
-                    if profile_file_stem(&profile.name) != stem {
-                        self.write_document(
-                            &self.profile_path(&profile.name),
-                            &profile_prefix(&profile_file_stem(&profile.name)),
-                            &profile,
-                        )?;
-                        remove_file_if_exists(&path)?;
-                    }
-                    profiles.push(profile);
+                    loaded.push((path, stem, profile));
                 }
             }
+        }
+
+        // Files already stored under their profile's stem claim it first, so a
+        // copy such as `race - Copy.toml` never overwrites `race.toml`.
+        loaded.sort_by_key(|(_, stem, profile)| {
+            let canonical = profile_file_stem(&profile.name);
+            if *stem == canonical {
+                0
+            } else if stem.eq_ignore_ascii_case(&canonical) {
+                1
+            } else {
+                2
+            }
+        });
+        let mut taken: Vec<String> = Vec::new();
+        let mut profiles: Vec<Profile> = Vec::with_capacity(loaded.len());
+        for (path, stem, mut profile) in loaded {
+            if taken.contains(&profile_file_stem(&profile.name)) {
+                profile.name = unique_name(&profile.name, &taken);
+            }
+            // Keep the file name in step with the profile name.
+            let canonical = profile_file_stem(&profile.name);
+            if canonical != stem {
+                let target = self.profile_path(&profile.name);
+                if stem.eq_ignore_ascii_case(&canonical) {
+                    // Only the case differs. On a case-insensitive file system
+                    // the target is this same file, so rename it: writing the
+                    // target and deleting the source would delete the profile.
+                    fs::rename(&path, &target).map_err(|e| ConfigError::io(&path, e))?;
+                } else {
+                    self.write_document(&target, &profile_prefix(&canonical), &profile)?;
+                    remove_file_if_exists(&path)?;
+                }
+            }
+            taken.push(canonical);
+            profiles.push(profile);
         }
         profiles.sort_by_key(|p| p.name.to_lowercase());
         Ok(Loaded {
@@ -734,7 +756,7 @@ impl ConfigStore {
                 continue;
             };
             if let Ok((value, _)) = T::decode(&text) {
-                tracing::warn!(?path, ?backup, %reason, "restored configuration from backup");
+                tracing::warn!(?path, ?backup, "restored configuration from backup");
                 // The corrupt file was moved away, so this write does not rotate backups.
                 write_atomic(path, &value.encode()?)?;
                 notices.push(LoadNotice::RecoveredFromBackup {

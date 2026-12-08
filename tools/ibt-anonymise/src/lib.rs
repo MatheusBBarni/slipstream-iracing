@@ -149,6 +149,10 @@ const RULES: &[(&str, Rule)] = &[
     ("SessionID", Rule::Fixed("0")),
     ("SubSessionID", Rule::Fixed("0")),
     ("DriverSetupName", Rule::Fixed("setup.sto")),
+    // The recording's own path, under the Windows profile folder (the
+    // account name).
+    ("TelemetryDiskFile", Rule::Fixed("telemetry.ibt")),
+    ("LeagueID", Rule::Fixed("0")),
 ];
 
 /// Values this long or longer are checked for leftovers.
@@ -374,6 +378,17 @@ mod tests {
         let (_, report) = anonymise_yaml(yaml);
         assert_eq!(report.leftovers, 1);
         assert!(!report.to_string().contains("Night"));
+    }
+
+    #[test]
+    fn telemetry_path_and_league_are_replaced() {
+        let yaml = b"WeekendInfo:\n LeagueID: 4321\n TelemetryOptions:\n  TelemetryDiskFile: \"C:\\Users\\Jane Doe\\Documents\\iRacing\\telemetry\\a.ibt\"\n";
+        let (out, report) = anonymise_yaml(yaml);
+        let text = String::from_utf8_lossy(&out);
+        assert!(!text.contains("Jane"), "{text}");
+        assert!(!text.contains("4321"), "{text}");
+        assert!(text.contains("TelemetryDiskFile: telemetry.ibt"), "{text}");
+        assert_eq!(report.leftovers, 0);
     }
 
     fn rows_after_yaml(file: &[u8]) -> Vec<u8> {

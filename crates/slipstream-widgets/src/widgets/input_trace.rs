@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Styled, Window,
-    canvas, div, point, px, relative,
+    div, point, px, relative,
 };
 use serde::{Deserialize, Serialize};
 use slipstream_config::WidgetKind;
@@ -18,6 +18,7 @@ use slipstream_model::RaceSnapshot;
 use slipstream_model::snapshot::{INPUT_HISTORY_S, InputHistory, InputSample};
 
 use crate::palette::{HudPalette, custom_colour};
+use crate::parts::canvas;
 use crate::parts::panel;
 use crate::rate::hz;
 use crate::settings::{FieldKind, SettingField, WidgetSettings, clamp_f32};

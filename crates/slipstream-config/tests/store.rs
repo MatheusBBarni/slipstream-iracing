@@ -319,6 +319,50 @@ fn ensure_profiles_creates_presets_once() {
 }
 
 #[test]
+fn profile_file_named_in_another_case_survives_loading() {
+    let dir = TempDir::new("case");
+    let store = store(&dir);
+    let profile = Profile::presets(&monitor()).remove(0);
+    let upper = store.profiles_dir().join("BROADCAST.toml");
+    fs::create_dir_all(store.profiles_dir()).unwrap();
+    fs::write(&upper, profile_to_toml(&profile).unwrap()).unwrap();
+
+    let first = store.load_profiles().unwrap().value;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0], profile);
+    // The file is still there (now under its canonical name) on the next load.
+    let again = store.load_profiles().unwrap().value;
+    assert_eq!(again, first);
+    assert!(store.profile_path(&profile.name).exists());
+}
+
+#[test]
+fn copied_profile_file_does_not_overwrite_the_original() {
+    let dir = TempDir::new("copy");
+    let store = store(&dir);
+    let original = Profile::presets(&monitor()).remove(0);
+    store.save_profile(&original).unwrap();
+    let mut copy = original.clone();
+    copy.widgets.clear();
+    // Sorts before `broadcast.toml`, so it is read first.
+    fs::write(
+        store.profiles_dir().join("broadcast - Copy.toml"),
+        profile_to_toml(&copy).unwrap(),
+    )
+    .unwrap();
+
+    let loaded = store.load_profiles().unwrap().value;
+    let kept = loaded.iter().find(|p| p.name == original.name).unwrap();
+    assert_eq!(kept, &original);
+    let renamed = loaded
+        .iter()
+        .find(|p| p.name == format!("{} (2)", original.name))
+        .unwrap();
+    assert!(renamed.widgets.is_empty());
+    assert_eq!(store.load_profiles().unwrap().value, loaded);
+}
+
+#[test]
 fn create_rejects_duplicate_names() {
     let dir = TempDir::new("create");
     let store = store(&dir);

@@ -2,8 +2,8 @@
 //! wetness, and wind speed with a compass relative to the car's heading.
 
 use gpui_kit::{
-    AnyElement, App, IntoElement, ParentElement, PathBuilder, SharedString, Styled, Window, canvas,
-    div, point, px,
+    AnyElement, App, IntoElement, ParentElement, PathBuilder, SharedString, Styled, Window, div,
+    point, px,
 };
 use serde::{Deserialize, Serialize};
 use slipstream_config::WidgetKind;
@@ -11,6 +11,7 @@ use slipstream_model::RaceSnapshot;
 use slipstream_model::format;
 
 use crate::palette::HudPalette;
+use crate::parts::canvas;
 use crate::parts::{caption, panel, stat};
 use crate::rate::hz;
 use crate::settings::{FieldKind, SettingField, WidgetSettings};

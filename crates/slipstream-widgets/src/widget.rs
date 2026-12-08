@@ -12,10 +12,11 @@
 //! [`WidgetView`] hosts one widget instance as a GPUI entity. It derives the
 //! presentation at the widget's rate ([`UpdateGate`]) and calls `cx.notify()`
 //! only when the presentation changed, so each widget re-renders on its own
-//! schedule. A panic while presenting is caught at this boundary, logged, and
-//! shown as an error state (NFR-11).
+//! schedule. A panic while presenting, rendering or painting is caught at this
+//! boundary, logged, and shown as an error state (NFR-11).
 
 use std::any::Any;
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -140,7 +141,12 @@ pub trait Widget: 'static {
 /// Type-erased widget slot, so one host can hold any widget.
 trait AnySlot {
     fn present(&mut self, snapshot: &RaceSnapshot, env: &PresentEnv) -> Result<bool, String>;
-    fn render(&self, palette: &HudPalette, window: &mut Window, cx: &mut App) -> AnyElement;
+    fn render(
+        &self,
+        palette: &HudPalette,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<AnyElement, String>;
     fn set_settings(&mut self, table: &toml::Table) -> SettingsIssues;
     fn default_hz(&self) -> u32;
     fn schema(&self) -> &'static [SettingField];
@@ -156,8 +162,7 @@ struct Slot<W: Widget> {
 impl<W: Widget> AnySlot for Slot<W> {
     fn present(&mut self, snapshot: &RaceSnapshot, env: &PresentEnv) -> Result<bool, String> {
         let settings = &self.settings;
-        let view = catch_unwind(AssertUnwindSafe(|| W::present(snapshot, settings, env)))
-            .map_err(|payload| panic_message(payload.as_ref()))?;
+        let view = catch_widget_panic(|| W::present(snapshot, settings, env))?;
         if self.view.as_ref() == Some(&view) {
             Ok(false)
         } else {
@@ -166,10 +171,17 @@ impl<W: Widget> AnySlot for Slot<W> {
         }
     }
 
-    fn render(&self, palette: &HudPalette, window: &mut Window, cx: &mut App) -> AnyElement {
+    fn render(
+        &self,
+        palette: &HudPalette,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<AnyElement, String> {
         match &self.view {
-            Some(view) => W::render(view, &self.settings, palette, window, cx),
-            None => parts::panel(palette).into_any_element(),
+            Some(view) => {
+                catch_widget_panic(|| W::render(view, &self.settings, palette, window, cx))
+            }
+            None => Ok(parts::panel(palette).into_any_element()),
         }
     }
 
@@ -196,6 +208,47 @@ impl<W: Widget> AnySlot for Slot<W> {
 
     fn settings_table(&self) -> toml::Table {
         crate::settings::write_settings(&self.settings)
+    }
+}
+
+thread_local! {
+    /// How many widget boundaries are catching panics on this thread.
+    static CATCHING: Cell<u32> = const { Cell::new(0) };
+}
+
+/// True while a widget boundary on this thread will catch a panic (NFR-11).
+/// The crash hook uses it to log such a panic instead of writing a crash
+/// report for it, since the app keeps running.
+#[must_use]
+pub fn panic_is_caught() -> bool {
+    CATCHING.with(|c| c.get() > 0)
+}
+
+/// Runs widget code, catching a panic as its message.
+pub(crate) fn catch_widget_panic<R>(f: impl FnOnce() -> R) -> Result<R, String> {
+    CATCHING.with(|c| c.set(c.get() + 1));
+    let result = catch_unwind(AssertUnwindSafe(f));
+    CATCHING.with(|c| c.set(c.get().saturating_sub(1)));
+    result.map_err(|payload| panic_message(payload.as_ref()))
+}
+
+/// Widgets that show safety signals (radar, flags, pit limiter). They are
+/// never slowed below the sim rate, whatever their rate setting says.
+fn is_safety(kind: WidgetKind) -> bool {
+    matches!(
+        kind,
+        WidgetKind::RadarBars | WidgetKind::Flags | WidgetKind::PitHelper
+    )
+}
+
+/// The rate an instance runs at: its setting or the kind's default, with
+/// safety widgets held at the real-time rate or faster.
+fn effective_hz(instance: &WidgetInstance, default_hz: u32) -> u32 {
+    let hz = instance.update_hz.unwrap_or(default_hz);
+    if is_safety(instance.kind) {
+        hz.max(crate::rate::hz::REALTIME)
+    } else {
+        hz
     }
 }
 
@@ -323,7 +376,7 @@ impl WidgetView {
     pub fn new(instance: WidgetInstance, env: PresentEnv) -> Self {
         let mut slot = slot_for(instance.kind);
         let settings_issues = slot.set_settings(&instance.settings);
-        let hz = instance.update_hz.unwrap_or_else(|| slot.default_hz());
+        let hz = effective_hz(&instance, slot.default_hz());
         let effective = effective_env(&env, &instance);
         Self {
             instance,
@@ -369,7 +422,7 @@ impl WidgetView {
         }
         self.settings_issues = self.slot.set_settings(&instance.settings);
         self.gate
-            .set_hz(instance.update_hz.unwrap_or_else(|| self.slot.default_hz()));
+            .set_hz(effective_hz(&instance, self.slot.default_hz()));
         self.gate.invalidate();
         self.failure = None;
         self.instance = instance;
@@ -433,11 +486,26 @@ impl Render for WidgetView {
             .copied()
             .unwrap_or_default()
             .with_opacity(self.instance.opacity);
-        let body = if self.failure.is_some() {
-            parts::failed(self.instance.kind.display_name(), &palette).into_any_element()
+        let rendered = if self.failure.is_some() {
+            None
         } else {
-            self.slot.render(&palette, window, cx)
+            match self.slot.render(&palette, window, cx) {
+                Ok(element) => Some(element),
+                Err(message) => {
+                    tracing::error!(
+                        widget = self.instance.kind.key(),
+                        id = %self.instance.id,
+                        %message,
+                        "widget failed while rendering"
+                    );
+                    self.failure = Some(message);
+                    None
+                }
+            }
         };
+        let body = rendered.unwrap_or_else(|| {
+            parts::failed(self.instance.kind.display_name(), &palette).into_any_element()
+        });
         div()
             .size_full()
             .child(rem_scope(px(self.rem(&palette)), body))

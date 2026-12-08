@@ -1,9 +1,10 @@
 //! Updates (PKG-02, PKG-03) and release notes (PKG-09).
 //!
 //! Slipstream is installed and updated by Velopack. [`run_installer_hooks`]
-//! runs first in `main`: it handles install and uninstall hooks and applies
-//! an update downloaded in an earlier run, so updates install on the next
-//! launch and never during a session (PKG-02).
+//! runs first in `main` and handles install and uninstall hooks. Once `main`
+//! holds the single-instance lock, [`apply_pending_update`] installs an update
+//! downloaded in an earlier run, so updates install on the next launch and
+//! never during a session (PKG-02).
 //!
 //! The update check is the one network request made by default, and it is
 //! opt-out (NFR-21). It reads the GitHub releases of the repository baked in
@@ -73,12 +74,35 @@ impl UpdateState {
 }
 
 /// Velopack's start-up hook. Must run before anything else in `main`: during
-/// install, update and uninstall it may exit the process. A downloaded update
-/// is applied here, before the app starts (PKG-02).
-pub fn run_installer_hooks() {
+/// install, update and uninstall it may exit the process. It does not apply a
+/// downloaded update, because another instance may be running; see
+/// [`apply_pending_update`]. Returns true when Velopack just restarted the
+/// app after applying an update.
+pub fn run_installer_hooks() -> bool {
+    // Velopack clears this variable in `run`, so read it first.
+    let restarted = std::env::var_os("VELOPACK_RESTART").is_some();
     velopack::VelopackApp::build()
-        .set_auto_apply_on_startup(true)
+        .set_auto_apply_on_startup(false)
         .run();
+    restarted
+}
+
+/// Applies an update downloaded in an earlier run, then restarts the app
+/// (PKG-02). Call only while holding the single-instance lock, so a second
+/// launch never replaces the install under a running instance. Does nothing
+/// when no update is waiting or the app is not installed.
+pub fn apply_pending_update() {
+    let Ok(manager) = velopack::UpdateManager::new(velopack::sources::NoneSource {}, None, None)
+    else {
+        return;
+    };
+    if let Some(pending) = manager.get_update_pending_restart() {
+        tracing::info!(version = %pending.Version, "installing the downloaded update");
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        if let Err(error) = manager.apply_updates_and_restart_with_args(&pending, &args) {
+            tracing::warn!(%error, "could not install the downloaded update");
+        }
+    }
 }
 
 /// Whether this build can check at all.
@@ -95,10 +119,12 @@ pub fn check_and_download(channel: UpdateChannel) -> UpdateState {
     let source = velopack::sources::GithubSource::new(repo, None, channel == UpdateChannel::Beta);
     let options = velopack::UpdateOptions {
         // Releases are packed with `--channel stable` or `--channel beta`
-        // (PKG-03). Switching from Beta back to Stable may move to a lower
-        // version, so downgrades are allowed.
+        // (PKG-03). Downgrades stay off: Velopack only installs packages
+        // newer than the running one, so an older Stable build would be
+        // downloaded and discarded at every start. After switching from Beta
+        // back to Stable, the next newer Stable release is picked up.
         ExplicitChannel: Some(channel.as_str().to_owned()),
-        AllowVersionDowngrade: true,
+        AllowVersionDowngrade: false,
         MaximumDeltasBeforeFallback: 0,
     };
     let manager = match velopack::UpdateManager::new(source, Some(options), None) {

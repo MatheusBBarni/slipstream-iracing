@@ -51,9 +51,9 @@ fn parse_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> anyhow::Res
 }
 
 fn main() -> anyhow::Result<()> {
-    // PKG-02: installer hooks, and a downloaded update installs here, before
-    // anything else runs. May exit the process during install or update.
-    updates::run_installer_hooks();
+    // PKG-02: installer hooks run before anything else. May exit the process
+    // during install, update or uninstall.
+    let restarted_by_update = updates::run_installer_hooks();
 
     let options = parse_args(std::env::args_os().skip(1))?;
     let root = paths::config_root();
@@ -82,9 +82,19 @@ fn main() -> anyhow::Result<()> {
             None
         }
     };
+    // PKG-02: a downloaded update installs now, before the app starts. Only
+    // the instance holding the lock may apply it, so a second launch never
+    // replaces the install under a running one.
+    if !restarted_by_update {
+        updates::apply_pending_update();
+    }
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
+        // The tray and hotkeys keep the app running with no window open, so
+        // quitting is explicit: tray Quit, or closing settings with
+        // close-to-tray off.
+        .with_quit_mode(gpui_kit::QuitMode::Explicit)
         .run(move |cx| {
             gpui_kit::init(cx);
             slipstream_widgets::hud::init(cx);

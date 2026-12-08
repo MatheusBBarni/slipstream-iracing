@@ -18,11 +18,11 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, MONITORINFOF_PRIMARY,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-    WS_THICKFRAME,
+    GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IsWindow,
+    LWA_ALPHA, MONITORINFOF_PRIMARY, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, WS_CAPTION,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR};
 
@@ -72,6 +72,33 @@ pub fn apply_overlay_style(window: NativeWindow, mode: InputMode) -> Result<(), 
         )
     }
     .map_err(|e| call_err("SetWindowPos", e))
+}
+
+/// The window that has the foreground now, if any.
+pub fn foreground_window() -> Option<NativeWindow> {
+    // SAFETY: no arguments; returns a window handle or null.
+    let handle = unsafe { GetForegroundWindow() };
+    (!handle.is_invalid()).then_some(NativeWindow(handle.0 as isize))
+}
+
+/// Gives the foreground back to `window` after an overlay took it (edit mode
+/// activates the canvas for keyboard nudges). Locked styles stop future
+/// activation but do not deactivate a window that is already active. Does
+/// nothing if `window` no longer exists.
+pub fn restore_foreground(window: NativeWindow) -> Result<(), WinError> {
+    let handle = hwnd(window);
+    // SAFETY: IsWindow accepts any value; SetForegroundWindow gets a handle
+    // IsWindow just confirmed.
+    unsafe {
+        if !IsWindow(Some(handle)).as_bool() {
+            return Ok(());
+        }
+        if SetForegroundWindow(handle).as_bool() {
+            Ok(())
+        } else {
+            Err(WinError::Call("SetForegroundWindow was refused".to_owned()))
+        }
+    }
 }
 
 /// Puts the window back on top: call on foreground changes, Alt-Tab or

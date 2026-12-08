@@ -12,7 +12,7 @@ use gpui_kit::InteractiveElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, FontWeight, IntoElement, ParentElement, PathBuilder, SharedString, Styled,
-    Window, canvas, div, point, px, relative,
+    Window, div, point, px, relative,
 };
 use serde::{Deserialize, Serialize};
 use slipstream_config::WidgetKind;
@@ -20,6 +20,7 @@ use slipstream_model::RaceSnapshot;
 use slipstream_model::track_map::TrackPath;
 
 use crate::palette::{HudPalette, data_colour};
+use crate::parts::canvas;
 use crate::parts::{caption, panel};
 use crate::rate::hz;
 use crate::settings::{ChoiceOption, FieldKind, SettingField, WidgetSettings, clamp_f32};

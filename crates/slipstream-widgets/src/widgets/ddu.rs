@@ -16,7 +16,7 @@ use gpui_kit::InteractiveElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, Window,
-    canvas, div, px, relative, rems,
+    div, px, relative, rems,
 };
 use serde::{Deserialize, Serialize};
 use slipstream_config::WidgetKind;
@@ -29,6 +29,7 @@ use slipstream_model::RaceSnapshot;
 use slipstream_model::format::{Units, convert_labelled};
 
 use crate::palette::HudPalette;
+use crate::parts::canvas;
 use crate::parts::{caption, figure, panel};
 use crate::rate::hz;
 use crate::settings::{FieldKind, SettingField, WidgetSettings};

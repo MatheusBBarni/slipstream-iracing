@@ -4,10 +4,27 @@
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{
-    Div, FontFeatures, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div,
+    App, Bounds, Canvas, Div, FontFeatures, FontWeight, Hsla, IntoElement, ParentElement, Pixels,
+    SharedString, Styled, Window, div,
 };
 
 use crate::palette::HudPalette;
+use crate::widget::catch_widget_panic;
+
+/// GPUI's `canvas`, with the paint closure behind the widget boundary: a
+/// panic while painting is logged and leaves the canvas blank for that frame
+/// instead of ending the app (NFR-11). Paint runs inside the window procedure,
+/// where an unwinding panic would abort the process.
+pub fn canvas<T: 'static>(
+    prepaint: impl 'static + FnOnce(Bounds<Pixels>, &mut Window, &mut App) -> T,
+    paint: impl 'static + FnOnce(Bounds<Pixels>, T, &mut Window, &mut App),
+) -> Canvas<T> {
+    gpui_kit::canvas(prepaint, move |bounds, state, window, cx| {
+        if let Err(message) = catch_widget_panic(|| paint(bounds, state, window, cx)) {
+            tracing::error!(%message, "widget failed while painting");
+        }
+    })
+}
 
 static TABULAR: LazyLock<FontFeatures> =
     LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));

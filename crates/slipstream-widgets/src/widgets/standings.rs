@@ -342,7 +342,9 @@ impl Widget for StandingsWidget {
                 } else {
                     SharedString::default()
                 },
-                gap: if row.gap.is_some_and(|g| g.abs() < 0.0005) && row.laps_down == 0 {
+                // The model gives the class leader no gap (the gap is to it),
+                // so the leader is named by class position, not by a zero gap.
+                gap: if row.class_position == 1 {
                     "Leader".into()
                 } else {
                     format::gap(row.gap).into()

@@ -415,7 +415,10 @@ fn general_page() -> SettingPage {
                     },
                 ),
             )
-            .description("Beta gets new versions first, for testing."),
+            .description(
+                "Beta gets new versions first, for testing. After switching back to \
+                 Stable, you move to the next Stable release newer than your version.",
+            ),
         )
         .item(SettingItem::render(|_, _, cx| {
             let (label, can_check) = read(cx, |c| {

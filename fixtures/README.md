@@ -51,6 +51,8 @@ Only files named `*.anon.ibt` under `fixtures/` can be committed. `.gitignore` i
    | `ClubName`, `ClubID` | `Club`, `0` |
    | `SessionID`, `SubSessionID` | `0` (they lead to the public results page) |
    | `DriverSetupName` | `setup.sto` |
+   | `TelemetryDiskFile` | `telemetry.ibt` (the path holds your Windows user name) |
+   | `LeagueID` | `0` |
 
    Every other byte is kept, including all telemetry. Pseudonyms come from the car index, so they are stable within a file and match the `CarIdx*` arrays. The tool prints counts only, never a name or an ID.
 
