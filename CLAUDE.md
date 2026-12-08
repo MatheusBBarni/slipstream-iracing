@@ -49,6 +49,7 @@ tools/ibt-anonymise          strips names/IDs from .ibt session YAML before comm
 tools/dwm-spike              M0 benchmark: one canvas vs one window per widget
 tools/soak                   NFR-10 soak: hours of mock or .ibt races through every widget
 fixtures/                    anonymised .ibt files, each with a short README
+assets/brand/                Slipstream logo and icon (source copies; the website keeps its own in website/public)
 ```
 
 Keep platform-specific code in `slipstream-win` behind `cfg(windows)`. Every other crate must build and test on macOS and Linux (replay mode).

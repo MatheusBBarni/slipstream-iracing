@@ -22,6 +22,9 @@ Slipstream is a technical tool for sim racers who want broadcast-grade informati
 The logo combines an italic wordmark with an aerodynamic `S` symbol and a small violet checkered-grid motif. The `S` suggests airflow and a racing line; the square accents hint at the start/finish grid and telemetry markers.
 
 ### Approved variants
+
+The files are in [`assets/brand/`](../assets/brand/).
+
 - `slipstream-logo-dark.svg` — primary lockup for dark backgrounds.
 - `slipstream-logo-light.svg` — alternate lockup for light backgrounds.
 - `slipstream-icon.svg` — app, tray, favicon and avatar icon.
