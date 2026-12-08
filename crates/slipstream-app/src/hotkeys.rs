@@ -122,7 +122,7 @@ fn register(cx: &mut App) {
     if !failures.is_empty() {
         with_controller(cx, move |c, cx| {
             for failure in failures {
-                c.notify_user(format!("Hotkey not set: {failure}."), cx);
+                c.notify_user(format!("Shortcut not set: {failure}."), cx);
             }
         });
     }

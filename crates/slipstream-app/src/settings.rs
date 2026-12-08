@@ -271,7 +271,7 @@ fn general_page() -> SettingPage {
 
     let replay = SettingGroup::new()
         .title("Replay")
-        .description("Play an .ibt telemetry file; widgets behave as live (PLAT-34).")
+        .description("Play an .ibt telemetry file. Widgets show it as if it were live.")
         .item(SettingItem::render(|_, _, cx| {
             let position = read(cx, |c| c.status().replay);
             let theme = cx.theme().clone();
@@ -377,7 +377,7 @@ fn general_page() -> SettingPage {
                     |value, cx| update(cx, |c, cx| c.set_safe_mode(value, cx)),
                 ),
             )
-            .description("All widgets off and the default theme, to recover from a bad layout."),
+            .description("Turns every widget off and uses the default theme, so you can recover from a broken layout."),
         );
 
     let updates = SettingGroup::new()
@@ -757,9 +757,7 @@ fn profiles_page(drafts: &Entity<Drafts>) -> SettingPage {
 
     let share = SettingGroup::new()
         .title("Share")
-        .description(
-            "A layout file (.slip.toml) carries the widgets, DDU pages and theme (EDIT-10).",
-        )
+        .description("A layout file (.slip.toml) holds the widgets, DDU pages and theme.")
         .item(SettingItem::render(|_, _, cx| {
             let name = read(cx, |c| {
                 c.active().map(|p| p.name.clone()).unwrap_or_default()
@@ -822,7 +820,7 @@ fn auto_switch_group(drafts: &Entity<Drafts>) -> SettingGroup {
     let rules_drafts = drafts.clone();
     SettingGroup::new()
         .title("Auto-switch")
-        .description("Pick a profile from the session, car or class when a session starts (PLAT-21). The most specific rule wins.")
+        .description("When a session starts, Slipstream picks a profile by session type, car or class. The most specific rule wins.")
         .item(SettingItem::render(|_, _, cx| {
             let rules = read(cx, |c| c.config().auto_switch.clone());
             let theme = cx.theme().clone();
@@ -1212,7 +1210,7 @@ fn hotkey(
 fn hotkeys_page() -> SettingPage {
     let global = SettingGroup::new()
         .title("Shortcuts")
-        .description("Work while iRacing has focus. Write them like Ctrl+Shift+O; leave empty to turn one off.")
+        .description("Shortcuts work while iRacing has focus. Write them like Ctrl+Shift+O, or leave one empty to turn it off.")
         .item(hotkey(
             "Show or hide overlays",
             |c| c.hotkeys.toggle_overlays.clone(),
@@ -1266,7 +1264,7 @@ fn hotkeys_page() -> SettingPage {
                     .child("Set a widget's shortcut on its page under Widgets."),
             )
         }));
-    SettingPage::new("Hotkeys")
+    SettingPage::new("Shortcuts")
         .resettable(false)
         .groups([global, widgets])
 }

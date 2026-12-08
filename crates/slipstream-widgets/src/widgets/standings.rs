@@ -103,7 +103,7 @@ impl WidgetSettings for StandingsSettings {
                     step: 1,
                 },
             )
-            .with_help("Leaders fill the rows not kept around you."),
+            .with_help("Rows not used around you show the leaders."),
             SettingField::new(
                 "rows_ahead",
                 "Rows ahead of you",

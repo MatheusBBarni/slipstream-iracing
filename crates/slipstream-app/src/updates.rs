@@ -52,8 +52,7 @@ impl UpdateState {
             Self::Off => "Update checks are off".to_owned(),
             Self::NotConfigured => "This build has no update feed (developer build)".to_owned(),
             Self::NotInstalled => {
-                "This copy was not installed by the installer, so it cannot update itself"
-                    .to_owned()
+                "This copy did not come from the installer, so it cannot update itself".to_owned()
             }
             Self::WaitingForSession => "Checks after the current session ends".to_owned(),
             Self::Checking => "Checking for updates…".to_owned(),
