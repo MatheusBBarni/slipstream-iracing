@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 **Slipstream**: a free, open-source, native Windows overlay suite for iRacing, written in Rust with GPUI (through GPUI Kit). It ports the widget specifications of [irDashies](https://github.com/tariknz/irdashies) (React + Electron, MIT) to a GPU-rendered native stack. Port the specifications, never copy the code.
 
-**Source of truth:** [`PRD — Native iRacing Overlay Suite (Rust + GPUI).md`](PRD%20—%20Native%20iRacing%20Overlay%20Suite%20(Rust%20+%20GPUI).md). Read the relevant PRD section before designing or building anything. Requirement IDs (`PLAT-*`, `EDIT-*`, `NFR-*`, `STR-*`, `VR-*`, `PKG-*`) and widget IDs (`W1`-`W15`) come from it; cite them in commits, PRs and code comments where they apply.
+**Source of truth:** [`docs/inital-prd/PRD — Native iRacing Overlay Suite (Rust + GPUI).md`](docs/inital-prd/PRD%20—%20Native%20iRacing%20Overlay%20Suite%20(Rust%20+%20GPUI).md). Read the relevant PRD section before designing or building anything. Requirement IDs (`PLAT-*`, `EDIT-*`, `NFR-*`, `STR-*`, `VR-*`, `PKG-*`) and widget IDs (`W1`-`W15`) come from it; cite them in commits, PRs and code comments where they apply.
 
 **Visual target:** `reference-hud.png` (an iR DRIVE layout). The PRD's "Reference screenshot mapping" table maps each element to a widget. This image is reference only: never commit it into docs, the README or assets we ship, because it contains a real person and third-party branding.
 

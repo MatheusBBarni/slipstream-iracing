@@ -14,7 +14,7 @@
 </div>
 
 > [!IMPORTANT]
-> Slipstream is **pre-alpha** and runs from source only. The workspace has all 15 widgets, the layout editor, profiles, replay and the tray app, driven by live iRacing, an `.ibt` file or a built-in mock sim. It also has a stream canvas for OBS, an opt-out update check and opt-in crash reports. The Velopack installer and release workflow are written but no release has been published yet, and live behaviour over iRacing still needs testing. The [product requirements document](PRD%20—%20Native%20iRacing%20Overlay%20Suite%20(Rust%20+%20GPUI).md) is the source of truth, and [the M0 spike results](docs/m0-spikes.md) record what has been measured so far.
+> Slipstream is **pre-alpha** and runs from source only. The workspace has all 15 widgets, the layout editor, profiles, replay and the tray app, driven by live iRacing, an `.ibt` file or a built-in mock sim. It also has a stream canvas for OBS, an opt-out update check and opt-in crash reports. The Velopack installer and release workflow are written but no release has been published yet, and live behaviour over iRacing still needs testing. The [product requirements document](docs/inital-prd/PRD%20—%20Native%20iRacing%20Overlay%20Suite%20(Rust%20+%20GPUI).md) is the source of truth, and [the M0 spike results](docs/m0-spikes.md) record what has been measured so far.
 
 ## Overview
 
@@ -50,7 +50,7 @@ Planned for v1:
 - **Replay mode**: play any `.ibt` telemetry file with play, pause, seek and speed controls. All widgets behave as they do live.
 - **Streaming**: an optional stream canvas window for OBS capture, which can show a different profile from the driver's screen.
 
-The full widget catalog, with data sources and acceptance criteria, is in the [PRD](PRD%20—%20Native%20iRacing%20Overlay%20Suite%20(Rust%20+%20GPUI).md#functional-requirements-widget-catalog).
+The full widget catalog, with data sources and acceptance criteria, is in the [PRD](docs/inital-prd/PRD%20—%20Native%20iRacing%20Overlay%20Suite%20(Rust%20+%20GPUI).md#functional-requirements-widget-catalog).
 
 ## How it works
 
