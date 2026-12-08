@@ -248,8 +248,7 @@ mod imp {
 
     impl Inner {
         pub(super) async fn next(&mut self) -> Result<Option<SourceEvent>, TelemetryError> {
-            let never = self.never;
-            match never {}
+            match self.never {}
         }
     }
 }

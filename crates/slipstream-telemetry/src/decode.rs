@@ -469,6 +469,8 @@ impl FrameDecoder {
 
 /// Builds the layout from a pitwall schema. pitwall reports `.ibt` bitfields
 /// as `Int32`; that only changes the [`VarKind`] label, not the bits read.
+/// Only the live adapter (Windows) and the tests use it.
+#[cfg(any(windows, test))]
 pub(crate) fn layout_from_pitwall<'a>(
     vars: impl IntoIterator<Item = &'a pitwall::VariableInfo>,
 ) -> Vec<VarLayout> {

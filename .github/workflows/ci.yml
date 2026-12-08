@@ -79,12 +79,25 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # The decode bench needs the `test-support` feature. A base commit that
+      # cannot run the benches (no workspace yet, or no such feature) has no
+      # baseline: the gate is skipped with a warning instead of failing.
       - name: Baseline from the base commit
+        id: baseline
         run: |
           git checkout --quiet ${{ github.event.pull_request.base.sha }}
-          cargo bench --locked -p slipstream-model -p slipstream-telemetry -- --save-baseline base
+          if cargo bench --locked -p slipstream-model -p slipstream-telemetry \
+              --features slipstream-telemetry/test-support -- --save-baseline base; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The base commit cannot run the benches, so there is no baseline to compare against."
+          fi
           git checkout --quiet ${{ github.event.pull_request.head.sha }}
       - name: Compare the pull request
-        run: cargo bench --locked -p slipstream-model -p slipstream-telemetry -- --baseline-lenient base
+        if: steps.baseline.outputs.ready == 'true'
+        run: |
+          cargo bench --locked -p slipstream-model -p slipstream-telemetry \
+            --features slipstream-telemetry/test-support -- --baseline-lenient base
       - name: Fail on a regression over 10%
+        if: steps.baseline.outputs.ready == 'true'
         run: tools/bench-gate.sh 0.10
