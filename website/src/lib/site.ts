@@ -5,7 +5,7 @@ export const REPO_URL = `https://github.com/${REPO}`;
 export const RELEASES_URL = `${REPO_URL}/releases`;
 export const ISSUES_URL = `${REPO_URL}/issues`;
 export const CHANGELOG_URL = `${REPO_URL}/blob/main/CHANGELOG.md`;
-export const STREAMING_GUIDE_URL = `${REPO_URL}/blob/main/docs/streaming-and-vr.md`;
+export const STREAMING_GUIDE_URL = "/guides/streaming-and-vr";
 export const WINGET_COMMAND = "winget install Slipstream.Slipstream";
 export const BUILD_COMMANDS = [
   `git clone ${REPO_URL}`,
