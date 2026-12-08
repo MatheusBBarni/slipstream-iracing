@@ -1,0 +1,21 @@
+[package]
+name = "ibt-anonymise"
+description = "Strips driver names and customer IDs from .ibt session YAML before a fixture is committed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Only for the `.ibt` header layout (`slipstream_telemetry::ibt`).
+slipstream-telemetry.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+slipstream-telemetry = { workspace = true, features = ["test-support"] }
+slipstream-model.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }

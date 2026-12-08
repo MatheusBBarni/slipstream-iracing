@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: Slipstream.Slipstream
+PackageVersion: "{{VERSION}}"
+PackageLocale: en-US
+Publisher: Slipstream contributors
+PublisherUrl: https://github.com/{{REPO}}
+PackageName: Slipstream
+PackageUrl: https://github.com/{{REPO}}
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/{{REPO}}/blob/main/LICENSE-MIT
+ShortDescription: Native, GPU-rendered overlays for iRacing.
+Description: >-
+  Slipstream is a free, open-source overlay suite for iRacing: lap timer,
+  standings, relative, track map, a composable dashboard and more, in
+  transparent click-through windows. It reads the official iRacing SDK
+  telemetry read-only. Not affiliated with or endorsed by iRacing.com.
+Tags:
+  - iracing
+  - overlay
+  - sim-racing
+  - telemetry
+ReleaseNotesUrl: https://github.com/{{REPO}}/releases/tag/v{{VERSION}}
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

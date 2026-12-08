@@ -1,0 +1,24 @@
+[package]
+name = "slipstream-widgets"
+description = "GPUI widget views and their settings schemas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+slipstream-model.workspace = true
+slipstream-ddu.workspace = true
+slipstream-config.workspace = true
+serde.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+gpui-kit = { workspace = true, features = ["test-support"] }

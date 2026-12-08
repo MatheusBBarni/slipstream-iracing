@@ -1,0 +1,25 @@
+[package]
+name = "slipstream-model"
+description = "Pure racing logic: raw frames and session YAML in, RaceSnapshot out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["rc"] }
+serde_yaml_ng.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+insta.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "engine"
+harness = false

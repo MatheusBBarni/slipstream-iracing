@@ -1,0 +1,20 @@
+[package]
+name = "soak"
+description = "NFR-10 soak test: hours of replayed races through the engine and every widget, checking for crashes and heap growth."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+slipstream-config.workspace = true
+slipstream-model.workspace = true
+# `test-support` writes the mock race as an `.ibt` file for `--mock-ibt`.
+slipstream-telemetry = { workspace = true, features = ["test-support"] }
+slipstream-widgets.workspace = true
+# `test-util` pauses the clock, so paced sources run as fast as the CPU allows.
+tokio = { workspace = true, features = ["rt", "time", "test-util"] }

@@ -1,0 +1,188 @@
+# Release (PRD "Packaging, distribution and updates").
+#
+# Push a tag `vX.Y.Z` for Stable or `vX.Y.Z-beta.N` for Beta (PKG-03). The
+# workflow builds on windows-latest (PKG-01), signs through SignPath when it
+# is set up (PKG-04), packs a per-user installer with delta packages and a
+# portable zip through Velopack (PKG-01, PKG-02, PKG-05), publishes them to
+# GitHub Releases, which the in-app update check reads, submits Stable
+# releases to winget (PKG-06), and attaches macOS and Linux developer builds
+# (PKG-08).
+#
+# Repository settings it reads (all optional except the token GitHub gives):
+#   vars.SLIPSTREAM_CRASH_URL      crash report endpoint compiled into the app
+#   secrets.SIGNPATH_API_TOKEN     SignPath Foundation signing (PKG-04)
+#   vars.SIGNPATH_ORGANIZATION_ID, vars.SIGNPATH_PROJECT_SLUG,
+#   vars.SIGNPATH_POLICY_SLUG
+#   secrets.WINGET_TOKEN           PAT for the winget-pkgs pull request (PKG-06)
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # NFR-23: reproducible builds from tagged commits. No local paths in the
+  # binary, and a fixed timestamp from the tagged commit.
+  RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/slipstream
+  # PKG-01: the installer must stay at or under 25 MB.
+  MAX_SETUP_MB: 25
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    env:
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      channel: ${{ steps.meta.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version and channel from the tag
+        id: meta
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          manifest="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [ "${version%%-*}" != "$manifest" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match workspace version $manifest" >&2
+            exit 1
+          fi
+          case "$version" in
+            *-*) channel=beta ;;
+            *) channel=stable ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: Release notes (PKG-09)
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip header
+        env:
+          OUTPUT: release-notes.md
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        env:
+          SLIPSTREAM_UPDATE_REPO: https://github.com/${{ github.repository }}
+          SLIPSTREAM_CRASH_URL: ${{ vars.SLIPSTREAM_CRASH_URL }}
+        run: cargo build --release --locked -p slipstream-app
+
+      - name: Stage files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force publish | Out-Null
+          Copy-Item target/release/slipstream-app.exe publish/Slipstream.exe
+          Copy-Item LICENSE-*, README.md, CHANGELOG.md publish/ -ErrorAction SilentlyContinue
+
+      - name: Upload unsigned files for signing
+        if: env.HAS_SIGNPATH == 'true'
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: publish/Slipstream.exe
+
+      - name: Sign with SignPath (PKG-04)
+        if: env.HAS_SIGNPATH == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: publish
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.x
+
+      - name: Install Velopack CLI
+        run: dotnet tool install -g vpk
+
+      - name: Previous release, for delta packages (PKG-02)
+        continue-on-error: true
+        run: >
+          vpk download github --repoUrl https://github.com/${{ github.repository }}
+          --channel ${{ steps.meta.outputs.channel }} --token ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pack installer, deltas and portable zip (PKG-01, PKG-05)
+        run: >
+          vpk pack --packId Slipstream --packVersion ${{ steps.meta.outputs.version }}
+          --packDir publish --mainExe Slipstream.exe --packTitle Slipstream
+          --channel ${{ steps.meta.outputs.channel }} --releaseNotes release-notes.md
+
+      - name: Installer size budget (PKG-01)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem Releases -Filter *Setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "vpk produced no Setup.exe" }
+          $mb = [math]::Round($setup.Length / 1MB, 1)
+          "Installer: $($setup.Name) $mb MB" >> $env:GITHUB_STEP_SUMMARY
+          if ($mb -gt [double]$env:MAX_SETUP_MB) { throw "Installer is $mb MB, over the $env:MAX_SETUP_MB MB budget" }
+
+      - name: Publish to GitHub Releases
+        run: >
+          vpk upload github --repoUrl https://github.com/${{ github.repository }}
+          --channel ${{ steps.meta.outputs.channel }} --token ${{ secrets.GITHUB_TOKEN }}
+          --publish --releaseName "Slipstream ${{ steps.meta.outputs.version }}"
+          --tag ${{ github.ref_name }}
+          ${{ steps.meta.outputs.channel == 'beta' && '--pre' || '' }}
+
+  winget:
+    # PKG-06: a winget-pkgs pull request per Stable release. The manifest
+    # template is packaging/winget.
+    name: winget
+    needs: windows
+    if: ${{ needs.windows.outputs.channel == 'stable' }}
+    runs-on: windows-latest
+    env:
+      HAS_WINGET: ${{ secrets.WINGET_TOKEN != '' }}
+    steps:
+      - name: Submit to winget
+        if: env.HAS_WINGET == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: Slipstream.Slipstream
+          installers-regex: 'Setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+  developer-builds:
+    # PKG-08: macOS and Linux builds for contributors (replay mode). Attached
+    # to the workflow run, not published as user releases.
+    name: Developer build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev \
+            libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev
+      - run: cargo build --release --locked -p slipstream-app -p gallery
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slipstream-dev-${{ runner.os }}
+          path: |
+            target/release/slipstream-app
+            target/release/gallery

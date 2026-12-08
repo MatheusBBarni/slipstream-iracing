@@ -1,0 +1,278 @@
+---
+source: crates/slipstream-ddu/tests/serde_toml.rs
+expression: text
+---
+name = "Reference DDU"
+rows = 4
+columns = 14
+scope = "all_cars"
+
+[[cells]]
+id = "trace"
+row = 0
+column = 0
+row_span = 1
+column_span = 14
+
+[cells.tile]
+type = "trace"
+window_seconds = 5.0
+
+[[cells.tile.series]]
+label = "Throttle"
+colour = "positive"
+min = 0.0
+max = 1.0
+
+[cells.tile.series.binding]
+raw = "Throttle"
+
+[[cells.tile.series]]
+label = "Brake"
+colour = "negative"
+min = 0.0
+max = 1.0
+
+[cells.tile.series.binding]
+raw = "Brake"
+
+[[cells]]
+id = "speed"
+row = 1
+column = 0
+row_span = 1
+column_span = 2
+
+[cells.tile]
+type = "value"
+label = "Speed"
+unit = "km/h"
+
+[cells.tile.binding]
+expression = "Speed * 3.6"
+
+[cells.tile.format]
+decimals = 0
+kind = "integer"
+
+[[cells]]
+id = "rpm"
+row = 1
+column = 2
+row_span = 1
+column_span = 12
+
+[cells.tile]
+type = "shift_lights"
+style = "bar"
+shift_points = "car"
+led_count = 10
+
+[cells.tile.rpm]
+raw = "RPM"
+
+[[cells]]
+id = "fuel-per-lap"
+row = 2
+column = 0
+row_span = 1
+column_span = 3
+
+[cells.tile]
+type = "value"
+label = "Fuel/Lap"
+unit = "L"
+
+[cells.tile.binding]
+derived = "fuel_per_lap"
+
+[cells.tile.format]
+decimals = 2
+kind = "number"
+
+[[cells]]
+id = "fuel"
+row = 2
+column = 3
+row_span = 1
+column_span = 3
+
+[cells.tile]
+type = "value"
+label = "Fuel"
+unit = "L"
+
+[cells.tile.binding]
+raw = "FuelLevel"
+
+[cells.tile.format]
+decimals = 1
+kind = "number"
+
+[[cells]]
+id = "gear"
+row = 2
+column = 6
+row_span = 2
+column_span = 2
+
+[cells.tile]
+type = "gear"
+colour_by_shift_state = true
+
+[cells.tile.binding]
+raw = "Gear"
+
+[[cells]]
+id = "laps-left"
+row = 2
+column = 8
+row_span = 1
+column_span = 3
+
+[cells.tile]
+type = "value"
+label = "Laps Left"
+
+[cells.tile.binding]
+derived = "laps_of_fuel"
+
+[cells.tile.format]
+decimals = 1
+kind = "number"
+
+[[cells.tile.colour_rules]]
+condition = "laps_of_fuel < 2"
+background = "warning"
+flash = true
+
+[[cells]]
+id = "fuel-left"
+row = 2
+column = 11
+row_span = 1
+column_span = 3
+
+[cells.tile]
+type = "value"
+label = "Fuel Left"
+
+[cells.tile.binding]
+derived = "time_of_fuel"
+
+[cells.tile.format]
+decimals = 0
+kind = "duration"
+
+[[cells]]
+id = "map"
+row = 3
+column = 0
+row_span = 1
+column_span = 2
+
+[cells.tile]
+type = "value"
+label = "MAP"
+
+[cells.tile.binding]
+raw = "dcFuelMixture"
+
+[cells.tile.format]
+decimals = 0
+kind = "integer"
+
+[[cells]]
+id = "tc2"
+row = 3
+column = 2
+row_span = 1
+column_span = 2
+
+[cells.tile]
+type = "value"
+label = "TC2"
+
+[cells.tile.binding]
+raw = "dcTractionControl2"
+
+[cells.tile.format]
+decimals = 0
+kind = "integer"
+
+[[cells]]
+id = "tc"
+row = 3
+column = 4
+row_span = 1
+column_span = 2
+
+[cells.tile]
+type = "value"
+label = "TC"
+
+[cells.tile.binding]
+raw = "dcTractionControl"
+
+[cells.tile.format]
+decimals = 0
+kind = "integer"
+
+[[cells.tile.colour_rules]]
+condition = "dcTractionControl > 0"
+background = "negative"
+flash = false
+
+[[cells]]
+id = "abs"
+row = 3
+column = 8
+row_span = 1
+column_span = 2
+
+[cells.tile]
+type = "value"
+label = "ABS"
+
+[cells.tile.binding]
+raw = "dcABS"
+
+[cells.tile.format]
+decimals = 0
+kind = "integer"
+
+[[cells]]
+id = "bb"
+row = 3
+column = 10
+row_span = 1
+column_span = 2
+
+[cells.tile]
+type = "value"
+label = "BB"
+
+[cells.tile.binding]
+raw = "dcBrakeBias"
+
+[cells.tile.format]
+decimals = 1
+kind = "number"
+
+[[cells]]
+id = "cs"
+row = 3
+column = 12
+row_span = 1
+column_span = 2
+
+[cells.tile]
+type = "value"
+label = "CS"
+
+[cells.tile.binding]
+raw = "dcThrottleShape"
+
+[cells.tile.format]
+decimals = 0
+kind = "integer"

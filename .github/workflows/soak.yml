@@ -1,0 +1,43 @@
+# Nightly soak test (NFR-10): 10 simulated hours of races through the
+# derivation engine and every widget, on Windows. Fails on a widget panic or
+# on live-heap growth over 10% after warm-up. One run drives the mock
+# simulator directly; the other loops the anonymised `.ibt` fixtures, or a
+# recorded mock race (`--mock-ibt`) while there are none.
+name: Soak
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    name: Soak (10 h, Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p soak
+      - name: Mock simulator
+        run: ./target/release/soak --hours 10 --max-growth 0.10
+      - name: Replay (.ibt)
+        shell: bash
+        run: |
+          args=(--hours 10 --max-growth 0.10)
+          shopt -s nullglob
+          for file in fixtures/*.ibt fixtures/*/*.ibt; do
+            args+=(--ibt "$file")
+          done
+          if [ ${#args[@]} -eq 4 ]; then
+            args+=(--mock-ibt)
+          fi
+          ./target/release/soak "${args[@]}"

@@ -1,0 +1,30 @@
+[package]
+name = "slipstream-app"
+description = "Slipstream binary: overlay canvases, tray, hotkeys and the settings window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dirs.workspace = true
+global-hotkey.workspace = true
+gpui-kit.workspace = true
+raw-window-handle.workspace = true
+slipstream-config.workspace = true
+slipstream-model.workspace = true
+slipstream-telemetry.workspace = true
+slipstream-widgets.workspace = true
+slipstream-win.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+tray-icon.workspace = true
+ureq.workspace = true
+velopack.workspace = true
