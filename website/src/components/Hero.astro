@@ -1,0 +1,39 @@
+---
+import Hud from "./Hud.astro";
+import Icon from "./Icon.astro";
+import { RELEASES_URL, REPO_URL } from "../lib/site";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).hero;
+const trustIcons = ["heart", "bolt", "shield", "user-off"];
+---
+<section class="hero" id="top">
+  <div class="hero-checker" aria-hidden="true"></div>
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h1>
+        <span>{t.title1}</span>
+        <span class="h1-accent">{t.title2}</span>
+      </h1>
+      <p class="lede">{t.lede}</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href={RELEASES_URL} data-download="setup">
+          <Icon name="download" />
+          {t.download}
+        </a>
+        <a class="btn btn-ghost btn-lg" href={REPO_URL}>
+          <Icon name="github" />
+          {t.source}
+        </a>
+      </div>
+      <p class="release-line" data-release-line aria-live="polite">{t.releaseDefault}</p>
+    </div>
+    <Hud />
+  </div>
+
+  <ul class="container trust-row">
+    {t.trust.map((text, i) => <li><Icon name={trustIcons[i] ?? "check"} />{text}</li>)}
+  </ul>
+</section>

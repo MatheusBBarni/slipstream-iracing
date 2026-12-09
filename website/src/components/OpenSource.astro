@@ -1,0 +1,27 @@
+---
+import Icon from "./Icon.astro";
+import { RELEASES_URL, REPO_URL } from "../lib/site";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).oss;
+---
+<section class="section">
+  <div class="container">
+    <div class="oss panel">
+      <div class="oss-checker" aria-hidden="true"></div>
+      <div class="oss-copy">
+        <p class="eyebrow">{t.eyebrow}</p>
+        <h2>{t.title}</h2>
+        <p>{t.text}</p>
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href={REPO_URL}>
+          <Icon name="github" />
+          {t.github}
+        </a>
+        <a class="btn btn-ghost btn-lg" href={RELEASES_URL}>{t.releases}</a>
+      </div>
+    </div>
+  </div>
+</section>

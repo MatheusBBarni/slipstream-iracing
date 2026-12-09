@@ -1,0 +1,40 @@
+---
+import Icon from "./Icon.astro";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).widgets;
+---
+<section class="section" id="widgets">
+  <div class="container">
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h2>{t.title}</h2>
+    <p class="section-lede">{t.lede}</p>
+
+    <div class="widget-groups">
+      {t.groups.map((group) => (
+        <article class="panel group">
+          <h3><Icon name={group.icon} />{group.title}</h3>
+          <dl>
+            {group.items.map(([name, text]) => (
+              <div class="group-item">
+                <dt>{name}</dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </article>
+      ))}
+    </div>
+
+    <div class="feature-strip">
+      {t.features.map((f) => (
+        <div class="feature">
+          <Icon name={f.icon} />
+          <h3>{f.title}</h3>
+          <p>{f.text}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

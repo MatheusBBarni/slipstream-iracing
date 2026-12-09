@@ -1,0 +1,14 @@
+// Cloudflare Workers static assets: `npm run deploy` uploads `dist` and
+// serves it at the custom domain below. There is no Worker script.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "slipstream-website",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist"
+  },
+  // Keep the host in step with `site` in astro.config.mjs.
+  "routes": [{ "pattern": "slipstream.matheusbbarni.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

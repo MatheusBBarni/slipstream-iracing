@@ -1,0 +1,60 @@
+---
+// Brazilian Portuguese streaming and VR guide; mirrors StreamingVrEn.astro.
+// The app is in English, so setting names, menu paths and the window title
+// stay in English. OBS and OpenKneeboard labels follow their Portuguese UI
+// where it exists, with the English name alongside. Each paragraph is on one
+// line: Astro drops the space at a line break before an inline tag.
+import Guide from "../../layouts/Guide.astro";
+import { getDict } from "../../i18n";
+
+const t = getDict("pt-br");
+---
+<Guide
+  title={t.meta.guideTitle}
+  description={t.meta.guideDescription}
+  heading="Streaming e VR"
+  lede="O Slipstream desenha os overlays em janelas comuns, então o OBS e o OpenKneeboard conseguem capturá-los sem nenhum plugin."
+  toc={[
+    ["obs", "Streaming com o OBS"],
+    ["obs-setup", "Configuração"],
+    ["obs-size", "Tamanho"],
+    ["obs-transparent", "Fundo transparente"],
+    ["vr", "VR com o OpenKneeboard"],
+  ]}
+>
+  <p>O Slipstream ainda está só em inglês, então os nomes das opções do app aparecem em inglês, como você vai vê-los na tela.</p>
+
+  <h2 id="obs">Streaming com o OBS</h2>
+  <p>Os overlays na sua tela ficam por cima do simulador e deixam os cliques passarem. O OBS consegue capturá-los, mas o <strong>stream canvas</strong> é mais fácil de usar:</p>
+  <ul>
+    <li>É uma janela comum. Ela não fica por cima de tudo nem cobre o simulador, então você pode colocá-la num segundo monitor ou deixá-la atrás de outras janelas.</li>
+    <li>Ela pode usar um perfil diferente do seu. Você pilota com o Minimal enquanto quem assiste vê o Broadcast.</li>
+    <li>Se o perfil tiver o widget Garage Cover, o stream canvas mostra esse widget, e quem assiste não vê a sua tela de setup.</li>
+  </ul>
+
+  <h3 id="obs-setup">Configuração</h3>
+  <ol class="guide-steps">
+    <li>No Slipstream, abra <strong>Settings › Streaming</strong> e ligue <strong>Show the stream canvas</strong>. O menu da bandeja tem a mesma opção.</li>
+    <li>Escolha um <strong>Profile</strong>. A opção <em>Same as the driver's screen</em> acompanha o perfil que você estiver usando.</li>
+    <li>Deixe <strong>Background</strong> em <strong>Chroma key colour</strong>, a não ser que você saiba que o seu PC captura transparência (veja abaixo).</li>
+    <li>No OBS, adicione uma fonte de <strong>Captura de janela</strong> (Window Capture) e escolha <strong>Slipstream stream canvas</strong>. Use o método de captura <strong>Windows 10 (1903 e superior)</strong>, que continua capturando a janela mesmo quando ela está atrás de outras.</li>
+    <li>Clique com o botão direito na fonte, escolha <strong>Filtros</strong> e adicione um filtro <strong>Chroma Key</strong>. Em <strong>Tipo de cor-chave</strong>, escolha <strong>Personalizado</strong> e use a mesma cor das configurações do Slipstream. A cor padrão é <code>#00B140</code>.</li>
+    <li>Ajuste a fonte à cena: clique com o botão direito nela e escolha <strong>Transformar › Ajustar à tela</strong>.</li>
+  </ol>
+
+  <h3 id="obs-size">Tamanho</h3>
+  <p>O stream canvas foi feito para 1920×1080 e ajusta o layout do perfil a esse tamanho. Num monitor 1080p, o Windows mantém a barra de título na tela, então a janela fica um pouco menor que 1080 de altura e o layout encolhe um pouco. Para ter exatamente 1920×1080, redimensione a janela ou mova-a para um monitor maior. O OBS ajusta a escala de qualquer jeito.</p>
+
+  <h3 id="obs-transparent">Fundo transparente</h3>
+  <p>Com <strong>Transparent</strong>, você não precisa do filtro de chroma key, e as bordas dos widgets ficam limpas. Alguns drivers de placa de vídeo perdem a transparência na Captura de janela, porém. Se os widgets aparecerem sobre um fundo preto, volte para <strong>Chroma key colour</strong>.</p>
+
+  <h2 id="vr">VR com o OpenKneeboard</h2>
+  <p>O Slipstream ainda não desenha direto dentro do headset de VR. O <a href="https://openkneeboard.com">OpenKneeboard</a>, uma ferramenta gratuita, consegue mostrar qualquer janela do Windows no seu headset, inclusive o stream canvas.</p>
+  <ol class="guide-steps">
+    <li>Ligue o stream canvas como explicado acima. Dê a ele um perfil só com o que você quer ver no headset, como o Relative e o Fuel Calculator.</li>
+    <li>No OpenKneeboard, abra <strong>Settings › Tabs</strong>, adicione uma aba <strong>Window Capture</strong> e escolha <strong>Slipstream stream canvas</strong>.</li>
+    <li>O OpenKneeboard mostra a janela do jeito que ela é, então a cor de chroma key aparece como um painel sólido. Uma cor escura como <code>#101010</code> funciona bem como fundo. Você também pode testar o fundo transparente, se o driver da sua placa de vídeo suportar.</li>
+    <li>Posicione e redimensione o painel no headset com os controles do próprio OpenKneeboard.</li>
+  </ol>
+  <p>O OpenKneeboard também consegue capturar os overlays normais, mas eles ocupam o monitor inteiro, então um perfil separado no stream canvas costuma ficar mais organizado no headset.</p>
+</Guide>

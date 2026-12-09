@@ -1,0 +1,45 @@
+---
+source: crates/slipstream-config/tests/store.rs
+expression: "toml::to_string(&AppConfig::default()).unwrap()"
+---
+schema_version = 2
+active_profile = "Broadcast"
+friends = []
+auto_switch = []
+
+[general]
+autostart = false
+start_minimised = false
+close_to_tray = true
+update_check = true
+crash_reports = false
+safe_mode = false
+hide_in_garage = true
+update_channel = "stable"
+
+[units]
+speed = "kph"
+fuel = "litres"
+temperature = "celsius"
+
+[theme]
+font_scale = 1.0
+background_opacity = 0.8
+corner_radius = 6.0
+accent = "#2F80ED"
+player_highlight = "#F2C94C"
+friend_highlight = "#27AE60"
+text = "light"
+palette = "standard"
+
+[hotkeys]
+toggle_overlays = "Ctrl+Shift+O"
+toggle_edit_mode = "Ctrl+Alt+Shift+E"
+cycle_profile = "Ctrl+Shift+P"
+
+[hotkeys.widgets]
+
+[stream]
+enabled = false
+background = "chroma_key"
+chroma = "#00B140"

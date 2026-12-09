@@ -1,0 +1,55 @@
+---
+// Fonts are bundled from Fontsource, so visitors make no requests to a font CDN.
+import "@fontsource/exo-2/latin-600-italic.css";
+import "@fontsource/exo-2/latin-700-italic.css";
+import "@fontsource/exo-2/latin-800-italic.css";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
+import "../styles/global.css";
+import Icons from "../components/Icons.astro";
+import { getDict } from "../i18n";
+import { DEFAULT_LOCALE, HTML_LANG, LOCALES, localizePath, stripLocale, toLocale } from "../i18n/locales";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const locale = toLocale(Astro.currentLocale);
+const t = getDict(locale);
+const path = stripLocale(Astro.url.pathname);
+// hreflang needs absolute URLs, so it is only emitted once `site` is set in
+// astro.config.mjs (the production domain).
+const alternates = Astro.site
+  ? LOCALES.map((l) => ({ lang: HTML_LANG[l], href: new URL(localizePath(path, l), Astro.site).href }))
+  : [];
+const xDefault = Astro.site ? new URL(localizePath(path, DEFAULT_LOCALE), Astro.site).href : null;
+---
+<!doctype html>
+<html lang={HTML_LANG[locale]} data-locale={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0B0F14" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content={HTML_LANG[locale].replace("-", "_")} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {alternates.map((a) => <link rel="alternate" hreflang={a.lang} href={a.href} />)}
+    {xDefault && <link rel="alternate" hreflang="x-default" href={xDefault} />}
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{t.common.skip}</a>
+    <Icons />
+    <slot />
+    <script>
+      import "../scripts/release.ts";
+      import "../scripts/copy.ts";
+    </script>
+  </body>
+</html>

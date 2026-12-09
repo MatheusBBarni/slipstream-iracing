@@ -1,0 +1,22 @@
+---
+// Links to the same page in each language. No automatic redirect: visitors
+// pick their language, and the choice is the URL they share.
+import { getDict } from "../i18n";
+import { HTML_LANG, LOCALES, LOCALE_NAMES, LOCALE_SHORT, localizePath, stripLocale, toLocale } from "../i18n/locales";
+
+const current = toLocale(Astro.currentLocale);
+const t = getDict(current);
+const path = stripLocale(Astro.url.pathname);
+---
+<nav class="lang-switch" aria-label={t.common.languageLabel}>
+  {LOCALES.map((locale) => (
+    <a
+      href={localizePath(path, locale)}
+      hreflang={HTML_LANG[locale]}
+      lang={HTML_LANG[locale]}
+      aria-current={locale === current ? "true" : undefined}
+      aria-label={LOCALE_NAMES[locale]}
+      title={LOCALE_NAMES[locale]}
+    >{LOCALE_SHORT[locale]}</a>
+  ))}
+</nav>

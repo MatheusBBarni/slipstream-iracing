@@ -1,0 +1,75 @@
+---
+import Icon from "./Icon.astro";
+import { BUILD_COMMANDS, RELEASES_URL, WINGET_COMMAND } from "../lib/site";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).install;
+---
+<section class="section section-alt" id="install">
+  <div class="container">
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h2>{t.title}</h2>
+    <p class="section-lede">{t.lede}</p>
+
+    <div class="install-grid">
+      <article class="panel install-card install-main">
+        <span class="badge">{t.recommended}</span>
+        <h3>{t.installerTitle}</h3>
+        <p>{t.installerText}</p>
+        <a class="btn btn-primary" href={RELEASES_URL} data-download="setup">
+          <Icon name="download" />
+          {t.installerButton}
+        </a>
+        <p class="card-meta" data-release-meta></p>
+      </article>
+
+      <article class="panel install-card">
+        <h3>{t.wingetTitle}</h3>
+        <p>{t.wingetText}</p>
+        <div class="code">
+          <code>{WINGET_COMMAND}</code>
+          <button class="copy" type="button" data-copy={WINGET_COMMAND} aria-label={t.wingetCopy}>
+            <Icon name="copy" />
+          </button>
+        </div>
+        <p class="card-meta">{t.wingetNote}</p>
+      </article>
+
+      <article class="panel install-card">
+        <h3>{t.portableTitle}</h3>
+        <p set:html={t.portableTextHtml} />
+        <a class="btn btn-ghost" href={RELEASES_URL} data-download="portable">
+          <Icon name="zip" />
+          {t.portableButton}
+        </a>
+      </article>
+
+      <article class="panel install-card">
+        <h3>{t.buildTitle}</h3>
+        <p set:html={t.buildTextHtml} />
+        <div class="code code-block">
+          <pre><code>{BUILD_COMMANDS}</code></pre>
+          <button class="copy" type="button" data-copy={BUILD_COMMANDS} aria-label={t.buildCopy}>
+            <Icon name="copy" />
+          </button>
+        </div>
+        <p class="card-meta" set:html={t.mockNoteHtml} />
+      </article>
+    </div>
+
+    <ol class="steps">
+      {t.steps.map(([title, text], i) => (
+        <li>
+          <span class="step-n" aria-hidden="true">{i + 1}</span>
+          <div>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
+
+    <p class="requirements" set:html={t.requirementsHtml} />
+  </div>
+</section>

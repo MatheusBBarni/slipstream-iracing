@@ -1,0 +1,30 @@
+---
+// Targets come from the PRD's NFR-01 to NFR-08 and PKG-01. The 0.29 ms
+// figure is the M0 canvas measurement in docs/m0-spikes.md.
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).performance;
+---
+<section class="section section-alt" id="performance">
+  <div class="container perf-grid">
+    <div>
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h2>{t.title}</h2>
+      <p class="section-lede">{t.lede1}</p>
+      <p class="section-lede">{t.lede2}</p>
+      <p class="footnote">{t.footnote}</p>
+    </div>
+    <dl class="stats">
+      {t.stats.map(([label, value, sub]) => (
+        <div class="stat panel">
+          <dt>{label}</dt>
+          <dd>
+            <span class="stat-num tnum">{value}</span>
+            <span class="stat-sub">{sub}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>

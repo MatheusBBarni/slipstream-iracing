@@ -1,0 +1,22 @@
+---
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).faq;
+---
+<section class="section" id="faq">
+  <div class="container faq-wrap">
+    <div>
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h2>{t.title}</h2>
+    </div>
+    <div class="faq">
+      {t.items.map((item) => (
+        <details>
+          <summary>{item.q}</summary>
+          <p set:html={item.aHtml} />
+        </details>
+      ))}
+    </div>
+  </div>
+</section>

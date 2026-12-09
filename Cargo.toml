@@ -1,0 +1,95 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/slipstream-app",
+    "crates/slipstream-telemetry",
+    "crates/slipstream-model",
+    "crates/slipstream-widgets",
+    "crates/slipstream-ddu",
+    "crates/slipstream-win",
+    "crates/slipstream-config",
+    "apps/gallery",
+    "tools/ibt-anonymise",
+    "tools/dwm-spike",
+    "tools/soak",
+]
+default-members = [
+    "crates/slipstream-telemetry",
+    "crates/slipstream-model",
+    "crates/slipstream-ddu",
+    "crates/slipstream-config",
+    "tools/ibt-anonymise",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+slipstream-model = { path = "crates/slipstream-model" }
+slipstream-telemetry = { path = "crates/slipstream-telemetry" }
+slipstream-widgets = { path = "crates/slipstream-widgets" }
+slipstream-ddu = { path = "crates/slipstream-ddu" }
+slipstream-win = { path = "crates/slipstream-win" }
+slipstream-config = { path = "crates/slipstream-config" }
+
+# UI: GPUI Kit, version pinned (CLAUDE.md: never add a separate gpui dependency)
+gpui-kit = "=0.13.0"
+
+# Telemetry (only slipstream-telemetry may depend on these)
+pitwall = { version = "=0.1.0", default-features = false, features = ["derive"] }
+kerb = "=0.4.0"
+
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+toml = "1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+futures = "0.3"
+# Local time of day for the standings clock (W3), computed by the telemetry thread.
+jiff = "1.1"
+dirs = "7"
+raw-window-handle = "0.6"
+tray-icon = "0.28"
+global-hotkey = "0.11"
+# Installer and delta updates (PKG-02); pinned because its versions carry a
+# build tag.
+velopack = "=1.3.39-g8d2844f"
+# HTTP for opt-in crash reports (PKG-07); velopack already depends on it.
+ureq = "3"
+windows = "0.62"
+# Build script of slipstream-app: rasterise the app icon (assets/brand) for the
+# tray and embed it as the Windows icon resource. The same resvg as GPUI's; no
+# text support, since the icon's S is outlined.
+resvg = { version = "0.49", default-features = false }
+embed-resource = "3"
+
+# Tests and benches
+proptest = "1"
+insta = { version = "1", features = ["yaml", "redactions"] }
+criterion = "0.8"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+allow_attributes = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[profile.dev.package."*"]
+opt-level = 2

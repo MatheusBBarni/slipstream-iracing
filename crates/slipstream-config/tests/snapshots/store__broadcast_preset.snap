@@ -1,0 +1,175 @@
+---
+source: crates/slipstream-config/tests/store.rs
+expression: text
+---
+schema_version = 2
+name = "Broadcast"
+ddus = []
+
+[[widgets]]
+id = "lap_timer-1"
+kind = "lap_timer"
+enabled = true
+scale = 1.0
+locked = false
+
+[widgets.monitor]
+device_id = '\\.\DISPLAY1'
+width = 2560
+height = 1440
+
+[widgets.rect]
+x = 24.0
+y = 24.0
+width = 320.0
+height = 140.0
+
+[widgets.visibility]
+mode = "on_track"
+race = true
+lone_qualify = true
+open_qualify = true
+practice = true
+offline_testing = true
+
+[widgets.settings]
+
+[[widgets]]
+id = "session_header-1"
+kind = "session_header"
+enabled = true
+scale = 1.0
+locked = false
+
+[widgets.monitor]
+device_id = '\\.\DISPLAY1'
+width = 2560
+height = 1440
+
+[widgets.rect]
+x = 900.0
+y = 12.0
+width = 760.0
+height = 36.0
+
+[widgets.visibility]
+mode = "on_track"
+race = true
+lone_qualify = true
+open_qualify = true
+practice = true
+offline_testing = true
+
+[widgets.settings]
+
+[[widgets]]
+id = "track_map-1"
+kind = "track_map"
+enabled = true
+scale = 1.0
+locked = false
+
+[widgets.monitor]
+device_id = '\\.\DISPLAY1'
+width = 2560
+height = 1440
+
+[widgets.rect]
+x = 24.0
+y = 300.0
+width = 360.0
+height = 360.0
+
+[widgets.visibility]
+mode = "on_track"
+race = true
+lone_qualify = true
+open_qualify = true
+practice = true
+offline_testing = true
+
+[widgets.settings]
+
+[[widgets]]
+id = "standings-1"
+kind = "standings"
+enabled = true
+scale = 1.0
+locked = false
+
+[widgets.monitor]
+device_id = '\\.\DISPLAY1'
+width = 2560
+height = 1440
+
+[widgets.rect]
+x = 24.0
+y = 996.0
+width = 560.0
+height = 420.0
+
+[widgets.visibility]
+mode = "on_track"
+race = true
+lone_qualify = true
+open_qualify = true
+practice = true
+offline_testing = true
+
+[widgets.settings]
+
+[[widgets]]
+id = "ddu-1"
+kind = "ddu"
+enabled = true
+scale = 1.0
+locked = false
+
+[widgets.monitor]
+device_id = '\\.\DISPLAY1'
+width = 2560
+height = 1440
+
+[widgets.rect]
+x = 960.0
+y = 1116.0
+width = 640.0
+height = 300.0
+
+[widgets.visibility]
+mode = "on_track"
+race = true
+lone_qualify = true
+open_qualify = true
+practice = true
+offline_testing = true
+
+[widgets.settings]
+
+[[widgets]]
+id = "radar_bars-1"
+kind = "radar_bars"
+enabled = true
+scale = 1.0
+locked = false
+
+[widgets.monitor]
+device_id = '\\.\DISPLAY1'
+width = 2560
+height = 1440
+
+[widgets.rect]
+x = 900.0
+y = 620.0
+width = 760.0
+height = 200.0
+
+[widgets.visibility]
+mode = "on_track"
+race = true
+lone_qualify = true
+open_qualify = true
+practice = true
+offline_testing = true
+
+[widgets.settings]

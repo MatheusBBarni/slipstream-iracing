@@ -1,0 +1,20 @@
+---
+import Icon from "./Icon.astro";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).safety;
+---
+<section class="section" id="safety">
+  <div class="container safety">
+    <div class="safety-badge" aria-hidden="true"><Icon name="shield" /></div>
+    <div>
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h2>{t.title}</h2>
+      <p class="section-lede">{t.lede}</p>
+      <ul class="checks">
+        {t.checksHtml.map((html) => <li><Icon name="check" /><span set:html={html} /></li>)}
+      </ul>
+    </div>
+  </div>
+</section>

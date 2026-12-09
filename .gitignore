@@ -1,0 +1,7 @@
+target/
+**/*.rs.bk
+# Reference only: contains a real person and third-party branding (see CLAUDE.md)
+reference-hud.png
+# Never commit raw telemetry; only anonymised fixtures under fixtures/
+*.ibt
+!fixtures/**/*.anon.ibt

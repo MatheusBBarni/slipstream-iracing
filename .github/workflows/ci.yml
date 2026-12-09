@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  windows:
+    # The full workspace: app, widgets, Win32 layer and the kerb adapter.
+    name: Windows (workspace)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --workspace --all-features --locked
+      # Benches must keep compiling; the 10% regression gate needs a stable
+      # runner and is not wired up yet (CLAUDE.md "Testing").
+      - run: cargo bench --workspace --locked --no-run
+
+  portable:
+    # Everything except the GPUI and Win32 crates must build and test on any
+    # OS in replay mode (CLAUDE.md "Planned workspace"). These are the
+    # workspace's default-members.
+    name: Portable crates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  deny:
+    # Licences (no GPL/AGPL), advisories, sources, and the pitwall/kerb and
+    # gpui bans in deny.toml.
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  bench:
+    # Performance gate (PRD "Test layers"): benches of the base commit are the
+    # baseline; the pull request fails on a regression over 10%. Both runs use
+    # the same runner, which keeps machine noise out of the comparison.
+    name: Benchmarks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The decode bench needs the `test-support` feature. A base commit that
+      # cannot run the benches (no workspace yet, or no such feature) has no
+      # baseline: the gate is skipped with a warning instead of failing.
+      - name: Baseline from the base commit
+        id: baseline
+        run: |
+          git checkout --quiet ${{ github.event.pull_request.base.sha }}
+          if cargo bench --locked -p slipstream-model -p slipstream-telemetry \
+              --features slipstream-telemetry/test-support -- --save-baseline base; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The base commit cannot run the benches, so there is no baseline to compare against."
+          fi
+          git checkout --quiet ${{ github.event.pull_request.head.sha }}
+      - name: Compare the pull request
+        if: steps.baseline.outputs.ready == 'true'
+        run: |
+          cargo bench --locked -p slipstream-model -p slipstream-telemetry \
+            --features slipstream-telemetry/test-support -- --baseline-lenient base
+      - name: Fail on a regression over 10%
+        if: steps.baseline.outputs.ready == 'true'
+        run: tools/bench-gate.sh 0.10

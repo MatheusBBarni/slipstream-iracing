@@ -1,0 +1,9 @@
+---
+// The streaming and VR guide in the page's language.
+import StreamingVrEn from "../guides/StreamingVrEn.astro";
+import StreamingVrPtBr from "../guides/StreamingVrPtBr.astro";
+import { toLocale } from "../../i18n/locales";
+
+const locale = toLocale(Astro.currentLocale);
+---
+{locale === "pt-br" ? <StreamingVrPtBr /> : <StreamingVrEn />}
