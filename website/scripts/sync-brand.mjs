@@ -1,7 +1,7 @@
 // Copies the brand SVGs from assets/brand (the copy docs/brand-guide.md names)
 // into public/brand before `dev` and `build`, so the site can't drift from it.
-// Cloudflare Pages clones the whole repository, so ../assets is there at build
-// time. If it isn't (the site copied on its own), the committed files are kept.
+// A build from a checkout of the repository finds ../assets. If it isn't there
+// (the site copied on its own), the committed files are kept.
 import { copyFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

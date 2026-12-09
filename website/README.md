@@ -1,6 +1,6 @@
 # Slipstream website
 
-The download page for Slipstream, built with [Astro](https://astro.build) as a static site and hosted on Cloudflare Pages.
+The download page for Slipstream, built with [Astro](https://astro.build) as a static site and served at <https://slipstream.matheusbbarni.dev> by Cloudflare Workers static assets.
 
 ## Develop
 
@@ -14,19 +14,19 @@ npm run build     # static files in website/dist
 npm run preview   # serve the build
 ```
 
-## Deploy on Cloudflare Pages
+## Deploy on Cloudflare
 
-Connect the GitHub repository in Cloudflare Pages with these build settings:
+```bash
+npx wrangler login   # once per machine
+npm run deploy       # builds, then uploads dist
+```
 
-| Setting | Value |
-| --- | --- |
-| Framework preset | Astro |
-| Root directory | `website` |
-| Build command | `npm run build` |
-| Build output directory | `dist` |
-| Environment variable | `NODE_VERSION` = `24` |
+`wrangler.jsonc` names the Worker (`slipstream-website`), the folder to upload and the custom domain.
+The domain's zone has to be in the Cloudflare account you log in with: the first deploy creates the DNS record and the certificate.
+The site has no Worker script, only static files.
 
-Cloudflare then publishes `main` and builds a preview for every pull request. To skip builds for changes outside the site, set **Build watch paths** to include `website/*`.
+Nothing deploys on a push yet, so run `npm run deploy` after merging a change to the site.
+If the domain changes, update `routes` in `wrangler.jsonc` and `site` in `astro.config.mjs` together.
 
 ## Downloads
 
@@ -43,7 +43,7 @@ English is the default and lives at `/`; Brazilian Portuguese lives under `/pt-b
 - The app is English-only, so the Portuguese pages keep widget names, layout names and setting labels in English.
 - Keys ending in `Html` are trusted HTML from these files, rendered with `set:html`.
 
-To add a language, add it to both `LOCALES` lists, add a dictionary and a guide body, and add route files under `src/pages/<locale>/`. Once the production domain is known, set `site` in `astro.config.mjs` so the pages also emit `hreflang` links.
+To add a language, add it to both `LOCALES` lists, add a dictionary and a guide body, and add route files under `src/pages/<locale>/`. The pages emit `hreflang` links built from `site` in `astro.config.mjs`.
 
 ## Brand
 
