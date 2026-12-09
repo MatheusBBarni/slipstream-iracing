@@ -153,8 +153,10 @@ pub struct Controller {
 }
 
 /// What a load notice means for the driver, in their words, or `None` when it
-/// changes nothing they can see. File names, schema versions and parser errors
-/// go to the log only.
+/// changes nothing they can see. File names and schema versions go to the log
+/// only. A notice's `reason` goes nowhere near it: the parser quotes the text
+/// it rejected, friends' customer IDs included (NFR-24), and the log tail is
+/// part of a crash report. The rejected file is kept at `corrupt` for diagnosis.
 fn describe_notice(notice: &LoadNotice, config: &AppConfig) -> Option<String> {
     match notice {
         LoadNotice::Migrated { path, from, to } => {
@@ -174,24 +176,24 @@ fn describe_notice(notice: &LoadNotice, config: &AppConfig) -> Option<String> {
                     )
                 })
         }
-        LoadNotice::RecoveredFromBackup { path, reason, .. } => {
-            tracing::warn!(?path, %reason, "restored settings from a backup");
+        LoadNotice::RecoveredFromBackup { path, corrupt, .. } => {
+            tracing::warn!(?path, ?corrupt, "restored settings from a backup");
             Some(
                 "Some settings could not be read, so Slipstream went back to the last copy \
                  it saved. Your most recent changes may be missing."
                     .to_owned(),
             )
         }
-        LoadNotice::ResetToDefaults { corrupt, reason } => {
-            tracing::warn!(?corrupt, %reason, "settings reset to defaults");
+        LoadNotice::ResetToDefaults { corrupt, .. } => {
+            tracing::warn!(?corrupt, "settings reset to defaults");
             Some(
                 "Your settings could not be read, so Slipstream started with the default \
                  settings."
                     .to_owned(),
             )
         }
-        LoadNotice::ProfileDropped { corrupt, reason } => {
-            tracing::warn!(?corrupt, %reason, "profile left out");
+        LoadNotice::ProfileDropped { corrupt, .. } => {
+            tracing::warn!(?corrupt, "profile left out");
             Some(
                 "One of your profiles could not be read, so it was left out. Its file is \
                  kept in the settings folder (Advanced > Open settings folder)."
@@ -1617,5 +1619,77 @@ impl Controller {
         if let Some(service) = &self.service {
             service.send(ServiceCommand::Shutdown);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    /// Collects what the fmt layer writes, so a test can read the log text.
+    #[derive(Clone, Default)]
+    struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for LogBuffer {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0
+                .lock()
+                .map_err(|_| io::Error::other("log buffer poisoned"))?
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Loads `config.toml` with `text` in it the way start-up does, and returns
+    /// everything the load and its notices wrote to the log.
+    fn log_of_loading_config(name: &str, text: &str) -> String {
+        let root =
+            std::env::temp_dir().join(format!("slipstream-app-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = ConfigStore::open(&root).unwrap();
+        std::fs::write(store.config_path(), text).unwrap();
+
+        let buffer = LogBuffer::default();
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let loaded = store.load_config().unwrap();
+            assert!(!loaded.notices.is_empty(), "the file should be rejected");
+            for notice in &loaded.notices {
+                describe_notice(notice, &loaded.value);
+            }
+        });
+        let _ = std::fs::remove_dir_all(&root);
+        let bytes = buffer.0.lock().unwrap().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    // NFR-24: a parser error quotes the line it failed on.
+    #[test]
+    fn syntax_error_on_the_friends_line_keeps_customer_ids_out_of_the_log() {
+        let log = log_of_loading_config(
+            "friends-syntax",
+            "schema_version = 2\nfriends = [\"424242\", \"515151\"\n",
+        );
+        assert!(log.contains("settings reset to defaults"), "{log}");
+        assert!(!log.contains("424242") && !log.contains("515151"), "{log}");
+    }
+
+    // NFR-24: a type error quotes the value it rejected.
+    #[test]
+    fn type_error_in_friends_keeps_customer_ids_out_of_the_log() {
+        let log = log_of_loading_config("friends-type", "schema_version = 2\nfriends = [424242]\n");
+        assert!(log.contains("settings reset to defaults"), "{log}");
+        assert!(!log.contains("424242"), "{log}");
     }
 }

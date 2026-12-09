@@ -384,7 +384,7 @@ impl ConfigStore {
             Outcome::Absent => AppConfig::default(),
             Outcome::Unrecoverable { corrupt, reason } => {
                 // The reason can quote the file, friends' customer IDs included (NFR-24):
-                // it goes to the user in the notice, never to the log.
+                // it travels in the notice and must never be logged, here or by the caller.
                 tracing::warn!(?corrupt, "config unreadable, using defaults");
                 notices.push(LoadNotice::ResetToDefaults { corrupt, reason });
                 AppConfig::default()

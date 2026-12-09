@@ -1,7 +1,7 @@
 //! W14 Garage Cover: hides the garage screen while the player is in it, so
 //! streamers do not leak setups. Shows a user-chosen local image, or a plain
-//! panel when none is set. Images are read from disk only; a URL is refused
-//! (no network access, NFR-21).
+//! panel when none is set. Images are read from a local disk only; a URL or a
+//! network share is refused (no network access, NFR-21).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -54,11 +54,24 @@ impl WidgetSettings for GarageCoverSettings {
     }
 
     fn normalise(&mut self) {
-        // A URL would make GPUI fetch it over the network.
-        if self.image.contains("://") {
+        if !is_local_image(&self.image) {
             self.image.clear();
         }
     }
+}
+
+/// Whether `image` names a file on this machine. The setting can come from a
+/// layout someone else shared, so a path that reaches the network is dropped:
+/// GPUI fetches a URL, and Windows opens `\\host\share` over SMB and signs in
+/// to that host with the user's account (NFR-21). Two leading separators also
+/// cover device paths (`\\.\`, `\\?\`), which are never an image file. Windows
+/// reads `/` as `\`, so both count, on every OS: a layout is portable.
+fn is_local_image(image: &str) -> bool {
+    let is_separator = |c: char| matches!(c, '\\' | '/');
+    let mut chars = image.trim().chars();
+    let network_path =
+        chars.next().is_some_and(is_separator) && chars.next().is_some_and(is_separator);
+    !network_path && !image.contains("://")
 }
 
 /// What the cover shows.
@@ -153,5 +166,42 @@ mod tests {
         };
         settings.normalise();
         assert!(settings.image.is_empty());
+    }
+
+    fn normalised_image(image: &str) -> String {
+        let mut settings = GarageCoverSettings {
+            image: image.into(),
+            ..GarageCoverSettings::default()
+        };
+        settings.normalise();
+        settings.image
+    }
+
+    #[test]
+    fn network_and_device_paths_are_refused() {
+        for image in [
+            r"\\attacker\share\a.png",
+            "//attacker/share/a.png",
+            r"\/attacker/share/a.png",
+            r"/\attacker\share\a.png",
+            r"  \\attacker\share\a.png",
+            r"\\attacker@80\share\a.png",
+            r"\\?\UNC\attacker\share\a.png",
+            r"\\.\pipe\a",
+        ] {
+            assert_eq!(normalised_image(image), "", "{image}");
+        }
+    }
+
+    #[test]
+    fn local_paths_are_kept() {
+        for image in [
+            r"C:\Users\me\Pictures\cover.png",
+            "C:/Users/me/Pictures/cover.png",
+            r"covers\garage.png",
+            "/home/me/cover.png",
+        ] {
+            assert_eq!(normalised_image(image), image, "{image}");
+        }
     }
 }
