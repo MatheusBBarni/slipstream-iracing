@@ -1,37 +1,22 @@
 ---
 // Targets come from the PRD's NFR-01 to NFR-08 and PKG-01. The 0.29 ms
 // figure is the M0 canvas measurement in docs/m0-spikes.md.
-const stats = [
-  ["Frame rate cost", "≤ 1%", "on average, with the Broadcast layout"],
-  ["Graphics card time", "≤ 0.5 ms", "per frame for all widgets at 1440p"],
-  ["Memory", "≤ 150 MB", "for the whole app"],
-  ["Processor", "≤ 1%", "of your total CPU"],
-  ["Delay", "≤ 1 frame", "from the sim to your screen at 60 Hz"],
-  ["Download", "≤ 25 MB", "and updates fetch only what changed"],
-];
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).performance;
 ---
 <section class="section section-alt" id="performance">
   <div class="container perf-grid">
     <div>
-      <p class="eyebrow">Performance</p>
-      <h2>Light on your PC</h2>
-      <p class="section-lede">
-        Many overlays are small web pages, and each one runs inside its own copy of a web browser.
-        Every copy needs memory and processor time from the same PC that runs iRacing.
-      </p>
-      <p class="section-lede">
-        Slipstream is a native Windows program with no browser inside. It draws every widget on
-        your graphics card, in a single transparent layer for each monitor, so adding widgets adds
-        very little work.
-      </p>
-      <p class="footnote">
-        These are the targets for version 1.0, and automated benchmarks measure them on every
-        change. The first measurement of the overlay layer came in at about 0.29&nbsp;ms per frame
-        at 1440p.
-      </p>
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h2>{t.title}</h2>
+      <p class="section-lede">{t.lede1}</p>
+      <p class="section-lede">{t.lede2}</p>
+      <p class="footnote">{t.footnote}</p>
     </div>
     <dl class="stats">
-      {stats.map(([label, value, sub]) => (
+      {t.stats.map(([label, value, sub]) => (
         <div class="stat panel">
           <dt>{label}</dt>
           <dd>

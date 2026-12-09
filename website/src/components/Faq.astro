@@ -1,61 +1,22 @@
 ---
-import { ISSUES_URL, STREAMING_GUIDE_URL } from "../lib/site";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).faq;
 ---
 <section class="section" id="faq">
   <div class="container faq-wrap">
     <div>
-      <p class="eyebrow">Questions</p>
-      <h2>FAQ</h2>
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h2>{t.title}</h2>
     </div>
     <div class="faq">
-      <details>
-        <summary>Will it lower my frame rate?</summary>
-        <p>
-          Very little. Slipstream runs as a native Windows program and draws on your graphics card,
-          with no web browser underneath. The goal for version 1.0 is less than 1% of your frame
-          rate with the full Broadcast layout.
-        </p>
-      </details>
-      <details>
-        <summary>Is it really free?</summary>
-        <p>
-          Yes. There is no subscription, paid tier or account. The code is open source under the
-          MIT licence.
-        </p>
-      </details>
-      <details>
-        <summary>Can it get my iRacing account in trouble?</summary>
-        <p>
-          It reads iRacing's official telemetry, like every other telemetry app, and never changes
-          anything in the sim.
-        </p>
-      </details>
-      <details>
-        <summary>How finished is it?</summary>
-        <p>
-          It's an early preview. All fifteen widgets, the layout editor, profiles, replay and the
-          stream window work, but they still need testing in live races, and there is no stable
-          version yet.
-        </p>
-      </details>
-      <details>
-        <summary>Does it work on Mac or Linux?</summary>
-        <p>
-          iRacing runs on Windows, so the overlays do too. Developers can build Slipstream on macOS
-          or Linux and play back recorded telemetry.
-        </p>
-      </details>
-      <details>
-        <summary>Can I show it on my stream?</summary>
-        <p>
-          Yes. Turn on the stream window in Settings and add it to OBS as a Window Capture source.
-          The <a href={STREAMING_GUIDE_URL}>streaming and VR guide</a> has the steps.
-        </p>
-      </details>
-      <details>
-        <summary>Where do I report a bug?</summary>
-        <p>Open an issue on <a href={ISSUES_URL}>GitHub</a>. Suggestions are welcome there too.</p>
-      </details>
+      {t.items.map((item) => (
+        <details>
+          <summary>{item.q}</summary>
+          <p set:html={item.aHtml} />
+        </details>
+      ))}
     </div>
   </div>
 </section>

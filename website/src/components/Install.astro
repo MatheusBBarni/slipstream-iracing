@@ -1,69 +1,65 @@
 ---
 import Icon from "./Icon.astro";
 import { BUILD_COMMANDS, RELEASES_URL, WINGET_COMMAND } from "../lib/site";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
 
-const steps = [
-  ["Set iRacing to borderless", "In iRacing's graphics options, choose borderless windowed. Overlays can't show over exclusive fullscreen."],
-  ["Start Slipstream", "It waits in the system tray and shows your widgets when you get in the car."],
-  ["Set up your screen", "Open edit mode from the tray icon, pick a layout and move the widgets where you want them."],
-];
+const t = getDict(toLocale(Astro.currentLocale)).install;
 ---
 <section class="section section-alt" id="install">
   <div class="container">
-    <p class="eyebrow">Install</p>
-    <h2>Get Slipstream</h2>
-    <p class="section-lede">
-      Downloads come from GitHub Releases. The installer needs no admin rights and keeps Slipstream
-      up to date.
-    </p>
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h2>{t.title}</h2>
+    <p class="section-lede">{t.lede}</p>
 
     <div class="install-grid">
       <article class="panel install-card install-main">
-        <span class="badge">Recommended</span>
-        <h3>Installer</h3>
-        <p>Run it and Slipstream starts in the system tray. Updates install from inside the app.</p>
+        <span class="badge">{t.recommended}</span>
+        <h3>{t.installerTitle}</h3>
+        <p>{t.installerText}</p>
         <a class="btn btn-primary" href={RELEASES_URL} data-download="setup">
           <Icon name="download" />
-          Download installer
+          {t.installerButton}
         </a>
         <p class="card-meta" data-release-meta></p>
       </article>
 
       <article class="panel install-card">
-        <h3>winget</h3>
-        <p>Windows' own package manager. Open a terminal and run:</p>
+        <h3>{t.wingetTitle}</h3>
+        <p>{t.wingetText}</p>
         <div class="code">
           <code>{WINGET_COMMAND}</code>
-          <button class="copy" type="button" data-copy={WINGET_COMMAND} aria-label="Copy the winget command">
+          <button class="copy" type="button" data-copy={WINGET_COMMAND} aria-label={t.wingetCopy}>
             <Icon name="copy" />
           </button>
         </div>
-        <p class="card-meta">Available once the first stable version is out.</p>
+        <p class="card-meta">{t.wingetNote}</p>
       </article>
 
       <article class="panel install-card">
-        <h3>Portable zip</h3>
-        <p>Nothing to install and no automatic updates. Unzip it anywhere and run <code>Slipstream.exe</code>.</p>
+        <h3>{t.portableTitle}</h3>
+        <p set:html={t.portableTextHtml} />
         <a class="btn btn-ghost" href={RELEASES_URL} data-download="portable">
           <Icon name="zip" />
-          Download zip
+          {t.portableButton}
         </a>
       </article>
 
       <article class="panel install-card">
-        <h3>Build it yourself</h3>
-        <p>For developers, with <a href="https://rustup.rs/">Rust</a> installed. It also builds on macOS and Linux to play back recorded telemetry.</p>
+        <h3>{t.buildTitle}</h3>
+        <p set:html={t.buildTextHtml} />
         <div class="code code-block">
           <pre><code>{BUILD_COMMANDS}</code></pre>
-          <button class="copy" type="button" data-copy={BUILD_COMMANDS} aria-label="Copy the build commands">
+          <button class="copy" type="button" data-copy={BUILD_COMMANDS} aria-label={t.buildCopy}>
             <Icon name="copy" />
           </button>
         </div>
+        <p class="card-meta" set:html={t.mockNoteHtml} />
       </article>
     </div>
 
     <ol class="steps">
-      {steps.map(([title, text], i) => (
+      {t.steps.map(([title, text], i) => (
         <li>
           <span class="step-n" aria-hidden="true">{i + 1}</span>
           <div>
@@ -74,10 +70,6 @@ const steps = [
       ))}
     </ol>
 
-    <p class="requirements">
-      <strong>Requirements:</strong> Windows 10 (22H2) or Windows 11, 64-bit. Early versions may not
-      be signed yet, so Windows SmartScreen can show a warning. Choose <em>More info</em>, then{" "}
-      <em>Run anyway</em>.
-    </p>
+    <p class="requirements" set:html={t.requirementsHtml} />
   </div>
 </section>

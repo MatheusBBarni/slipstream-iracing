@@ -1,76 +1,18 @@
 ---
 import Icon from "./Icon.astro";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
 
-const groups = [
-  {
-    title: "Driving",
-    icon: "gauge",
-    items: [
-      ["Lap Timer", "Current, best, last and predicted laps, with a live delta."],
-      ["Input Trace", "Throttle, brake and steering over the last few seconds."],
-      ["Tachometer", "RPM bar with shift points for each car."],
-      ["Radar Bars", "A marker at the side of the screen when a car is alongside."],
-      ["Flags", "The flag that is out, shown as soon as iRacing reports it."],
-    ],
-  },
-  {
-    title: "Race",
-    icon: "flag",
-    items: [
-      ["Standings", "Multi-class, with licence, iRating, gaps and who is in the pits."],
-      ["Relative", "The cars around you on track, marked when you are lapping or being lapped."],
-      ["Session Header", "Session type, time left, laps and incidents."],
-      ["Track Map", "Every car's position on the circuit."],
-      ["Weather", "Track and air temperature, wetness and wind."],
-    ],
-  },
-  {
-    title: "Strategy and tools",
-    icon: "fuel",
-    items: [
-      ["Fuel Calculator", "Fuel per lap, laps left, fuel to add and your pit window."],
-      ["Pitlane Helper", "Speed limit and the distance to your pit box."],
-      ["Custom dash", "Build your own DDU from tiles, with colour rules."],
-      ["Telemetry Inspector", "Every value iRacing publishes, updating live."],
-      ["Garage Cover", "Hides your setup screen from stream viewers."],
-    ],
-  },
-];
-
-const features = [
-  {
-    icon: "layers",
-    title: "Profiles",
-    text: "Keep a layout for each session type and each car. Slipstream switches between them on its own, or you can use a hotkey. A profile is one file you can share.",
-  },
-  {
-    icon: "play",
-    title: "Replay",
-    text: "Open a saved iRacing telemetry file (.ibt) and play, pause or skip through it. The widgets behave as they do on track.",
-  },
-  {
-    icon: "broadcast",
-    title: "Streaming",
-    text: "A separate window for OBS with its own layout. Viewers can see the full Broadcast layout while you drive with Minimal.",
-  },
-  {
-    icon: "vr",
-    title: "VR",
-    text: "Each overlay is a normal window, so OpenKneeboard can show it inside your headset.",
-  },
-];
+const t = getDict(toLocale(Astro.currentLocale)).widgets;
 ---
 <section class="section" id="widgets">
   <div class="container">
-    <p class="eyebrow">Widgets</p>
-    <h2>Fifteen widgets, arranged your way</h2>
-    <p class="section-lede">
-      Drag, resize and snap widgets in edit mode. Start from the Broadcast, Minimal or Endurance
-      layout and change what you want.
-    </p>
+    <p class="eyebrow">{t.eyebrow}</p>
+    <h2>{t.title}</h2>
+    <p class="section-lede">{t.lede}</p>
 
     <div class="widget-groups">
-      {groups.map((group) => (
+      {t.groups.map((group) => (
         <article class="panel group">
           <h3><Icon name={group.icon} />{group.title}</h3>
           <dl>
@@ -86,7 +28,7 @@ const features = [
     </div>
 
     <div class="feature-strip">
-      {features.map((f) => (
+      {t.features.map((f) => (
         <div class="feature">
           <Icon name={f.icon} />
           <h3>{f.title}</h3>

@@ -1,24 +1,23 @@
 ---
 import Logo from "./Logo.astro";
 import { CHANGELOG_URL, ISSUES_URL, RELEASES_URL, REPO_URL } from "../lib/site";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale));
 ---
 <footer class="site-footer">
   <div class="container footer-grid">
     <div>
       <Logo />
-      <p class="footer-tag">iRacing overlay suite</p>
+      <p class="footer-tag">{t.common.tagline}</p>
     </div>
     <ul class="footer-links">
-      <li><a href={REPO_URL}>Source code</a></li>
-      <li><a href={RELEASES_URL}>Releases</a></li>
-      <li><a href={CHANGELOG_URL}>Changelog</a></li>
-      <li><a href={ISSUES_URL}>Report a bug</a></li>
+      <li><a href={REPO_URL}>{t.footer.source}</a></li>
+      <li><a href={RELEASES_URL}>{t.footer.releases}</a></li>
+      <li><a href={CHANGELOG_URL}>{t.footer.changelog}</a></li>
+      <li><a href={ISSUES_URL}>{t.footer.bug}</a></li>
     </ul>
-    <p class="legal">
-      Slipstream is an independent project for iRacing. It is not affiliated with or endorsed by
-      iRacing.com Motorsport Simulations. The widget designs follow{" "}
-      <a href="https://github.com/tariknz/irdashies">irDashies</a> (MIT). Slipstream is released
-      under the MIT licence.
-    </p>
+    <p class="legal" set:html={t.footer.legalHtml} />
   </div>
 </footer>

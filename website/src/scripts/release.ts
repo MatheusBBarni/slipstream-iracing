@@ -6,6 +6,7 @@
 // is used only when no stable release has an installer. If GitHub can't be
 // reached, the buttons keep pointing at the releases page.
 import { REPO } from "../lib/site";
+import { clientStrings, intlTag } from "../i18n/client";
 
 interface Asset {
   name: string;
@@ -34,8 +35,9 @@ async function findRelease(): Promise<Release | null> {
   return usable.find((r) => !r.prerelease) ?? usable[0] ?? null;
 }
 
-function megabytes(bytes: number): string {
-  return `${(bytes / 1_048_576).toFixed(1)} MB`;
+function megabytes(bytes: number, tag: string): string {
+  const value = new Intl.NumberFormat(tag, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(bytes / 1_048_576);
+  return `${value} MB`;
 }
 
 function setLinks(kind: "setup" | "portable", asset: Asset | undefined) {
@@ -50,8 +52,14 @@ function setText(selector: string, text: string) {
 }
 
 async function main() {
+  // Pages without download buttons (the guides) don't spend a GitHub API
+  // request: unauthenticated callers get 60 an hour per IP.
+  if (!document.querySelector("[data-download], [data-release-line]")) return;
+
+  const text = clientStrings();
+  const tag = intlTag();
   const isWindows = /Windows/i.test(navigator.userAgent);
-  const windowsNote = isWindows ? "" : " Slipstream runs on Windows 10 and 11.";
+  const windowsNote = isWindows ? "" : ` ${text.windowsNote}`;
 
   let release: Release | null;
   try {
@@ -61,11 +69,8 @@ async function main() {
   }
 
   if (!release) {
-    setText(
-      "[data-release-line]",
-      `No version has been published yet. You can build it from the source code today.${windowsNote}`,
-    );
-    setText("[data-release-meta]", "Not published yet. The button opens the releases page.");
+    setText("[data-release-line]", `${text.noRelease}${windowsNote}`);
+    setText("[data-release-meta]", text.noReleaseMeta);
     return;
   }
 
@@ -74,11 +79,11 @@ async function main() {
   setLinks("portable", release.assets.find((a) => PORTABLE.test(a.name)));
 
   const version = release.tag_name.replace(/^v/, "");
-  const channel = release.prerelease ? "Beta" : "Stable";
+  const channel = release.prerelease ? text.beta : text.stable;
   const date = release.published_at
-    ? new Date(release.published_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+    ? new Date(release.published_at).toLocaleDateString(tag, { day: "numeric", month: "short", year: "numeric" })
     : "";
-  const parts = [`Version ${version}`, channel, setup ? megabytes(setup.size) : "", date].filter(Boolean);
+  const parts = [`${text.version} ${version}`, channel, setup ? megabytes(setup.size, tag) : "", date].filter(Boolean);
   setText("[data-release-line]", `${parts.join(" · ")}.${windowsNote}`);
   setText("[data-release-meta]", parts.join(" · "));
 }

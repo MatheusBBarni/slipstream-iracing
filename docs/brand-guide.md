@@ -141,11 +141,13 @@ Slipstream is an independent project for iRacing. It is not affiliated with or e
 }
 ```
 
-## Package contents
+## Files in this repository
 
-- `slipstream-logo-dark.svg`
-- `slipstream-logo-light.svg`
-- `slipstream-icon.svg`
-- `brand-guide.md`
-- `brand-board.png` — generated visual direction board
-- `initial-mark-study.png` — earlier symbol exploration; reference only
+- `assets/brand/slipstream-logo-dark.svg`
+- `assets/brand/slipstream-logo-light.svg`
+- `assets/brand/slipstream-icon.svg`
+- `docs/brand-guide.md` (this file)
+
+The website copies the three SVGs into `website/public/brand/` before each build. Its favicon, `website/public/favicon.svg`, is the icon with the S outlined, because browsers don't load web fonts for favicons.
+
+The brand board and the first mark study that came with this guide are not in the repository.

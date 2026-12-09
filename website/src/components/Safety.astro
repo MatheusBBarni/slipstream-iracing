@@ -1,20 +1,19 @@
 ---
 import Icon from "./Icon.astro";
+import { getDict } from "../i18n";
+import { toLocale } from "../i18n/locales";
+
+const t = getDict(toLocale(Astro.currentLocale)).safety;
 ---
 <section class="section" id="safety">
   <div class="container safety">
     <div class="safety-badge" aria-hidden="true"><Icon name="shield" /></div>
     <div>
-      <p class="eyebrow">Your account</p>
-      <h2>Safe to use with iRacing</h2>
-      <p class="section-lede">
-        Slipstream reads the telemetry that iRacing shares through its official SDK, the same data
-        every telemetry app uses. It never changes the sim, its memory or its files.
-      </p>
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h2>{t.title}</h2>
+      <p class="section-lede">{t.lede}</p>
       <ul class="checks">
-        <li><Icon name="check" />Goes online only to check for updates, which you can turn off, and to send crash reports, which stay off unless you turn them on.</li>
-        <li><Icon name="check" />Never records or sends driver names or iRacing customer IDs.</li>
-        <li><Icon name="check" />Keeps your settings and logs on your PC, in <code>%APPDATA%\Slipstream</code>.</li>
+        {t.checksHtml.map((html) => <li><Icon name="check" /><span set:html={html} /></li>)}
       </ul>
     </div>
   </div>

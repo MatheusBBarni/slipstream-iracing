@@ -1,24 +1,32 @@
 ---
 import Logo from "./Logo.astro";
 import Icon from "./Icon.astro";
+import LanguageSwitcher from "./LanguageSwitcher.astro";
 import { REPO_URL } from "../lib/site";
+import { getDict } from "../i18n";
+import { localizePath, toLocale } from "../i18n/locales";
+
+const locale = toLocale(Astro.currentLocale);
+const t = getDict(locale);
+const home = localizePath("/", locale);
 ---
 <header class="site-header">
   <div class="container nav">
     <Logo />
-    <nav aria-label="Main">
+    <nav aria-label={t.common.mainNav}>
       <ul class="nav-links">
-        <li><a href="/#widgets">Widgets</a></li>
-        <li><a href="/#performance">Performance</a></li>
-        <li><a href="/#install">Install</a></li>
-        <li><a href="/#faq">FAQ</a></li>
+        <li><a href={`${home}#widgets`}>{t.nav.widgets}</a></li>
+        <li><a href={`${home}#performance`}>{t.nav.performance}</a></li>
+        <li><a href={`${home}#install`}>{t.nav.install}</a></li>
+        <li><a href={`${home}#faq`}>{t.nav.faq}</a></li>
       </ul>
     </nav>
     <div class="nav-actions">
-      <a class="icon-link" href={REPO_URL} aria-label="Slipstream on GitHub">
+      <LanguageSwitcher />
+      <a class="icon-link" href={REPO_URL} aria-label={t.common.githubLabel}>
         <Icon name="github" />
       </a>
-      <a class="btn btn-primary btn-sm" href="/#install">Download</a>
+      <a class="btn btn-primary btn-sm" href={`${home}#install`}>{t.common.download}</a>
     </div>
   </div>
 </header>

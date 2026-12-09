@@ -2,12 +2,17 @@
 // Horizontal lockup from public/brand/logo-dark.svg. The S monogram and
 // grid accents are inlined so they render in the page's own Exo 2, and the
 // wordmark is live text so it stays sharp at any size.
+import { getDict } from "../i18n";
+import { localizePath, toLocale } from "../i18n/locales";
+
 interface Props {
   size?: "sm" | "lg";
 }
 const { size = "sm" } = Astro.props;
+const locale = toLocale(Astro.currentLocale);
+const t = getDict(locale);
 ---
-<a class:list={["logo", `logo-${size}`]} href="/" aria-label="Slipstream home">
+<a class:list={["logo", `logo-${size}`]} href={localizePath("/", locale)} aria-label={t.common.homeLabel}>
   <svg class="logo-mark" viewBox="12 40 168 132" aria-hidden="true">
     <text x="45" y="166" fill="#F8FAFC" font-family="'Exo 2', Arial, sans-serif" font-size="174" font-style="italic" font-weight="800" letter-spacing="-15">S</text>
     <g fill="#7C3AED">
