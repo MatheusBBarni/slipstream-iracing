@@ -14,11 +14,14 @@ The website serves its own copies from `website/public/`
 (`brand/icon.svg`, `brand/logo-*.svg` and `favicon.svg`, which is the icon).
 When a file here changes, copy it there too.
 
-## Before the app can use the icon
+## How the app uses the icon
 
-The `S` and the wordmark are live SVG text set in Exo 2, not outlines. A
-browser falls back to Arial without Exo 2, and the app's renderer and the
-Windows `.ico` need fixed shapes. Convert the text to outlines (for example
-Inkscape's Path > Object to Path) and save over these files before using them
-for the tray, the window icon or the installer. The tray currently draws a
-generated status dot as a placeholder.
+`slipstream-app`'s build script rasterises `slipstream-icon.svg`: it embeds an
+`.ico` as the exe's icon resource (window, taskbar, Alt+Tab, Explorer) and
+gives the tray a frame per size, which draws a connection badge on it. Edit
+the SVG and rebuild; there are no generated files to commit.
+
+The icon's `S` is outlined from Exo 2 ExtraBold Italic, so it draws the same
+everywhere. The logos' wordmarks are still live text in Exo 2: convert them to
+outlines (for example Inkscape's Path > Object to Path) before the installer
+or any renderer without the font uses them.

@@ -415,11 +415,15 @@ pub struct Hotkeys {
     pub widgets: BTreeMap<String, String>,
 }
 
+/// Default edit-mode shortcut (PLAT-30). It was Ctrl+Shift+E until schema v2, but AMD Software
+/// binds that to "start recording", so registration failed on many Radeon PCs.
+pub const DEFAULT_EDIT_MODE_HOTKEY: &str = "Ctrl+Alt+Shift+E";
+
 impl Default for Hotkeys {
     fn default() -> Self {
         Self {
             toggle_overlays: "Ctrl+Shift+O".to_owned(),
-            toggle_edit_mode: "Ctrl+Shift+E".to_owned(),
+            toggle_edit_mode: DEFAULT_EDIT_MODE_HOTKEY.to_owned(),
             cycle_profile: "Ctrl+Shift+P".to_owned(),
             widgets: BTreeMap::new(),
         }

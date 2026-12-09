@@ -96,7 +96,7 @@ pub use crash::install_crash_dumps;
 pub use imp::{
     SingleInstance, acquire_single_instance, apply_overlay_style, exclusive_fullscreen_active,
     fit_to_monitor, foreground_window, is_autostart_enabled, monitors, reassert_topmost,
-    restore_foreground, set_autostart,
+    restore_foreground, set_autostart, small_icon_size,
 };
 
 #[cfg(not(windows))]
@@ -121,6 +121,11 @@ mod fallback {
 
     pub fn exclusive_fullscreen_active() -> bool {
         false
+    }
+
+    /// A tray size that reads well on macOS menu bars and Linux panels.
+    pub fn small_icon_size() -> u32 {
+        32
     }
 
     pub fn foreground_window() -> Option<NativeWindow> {

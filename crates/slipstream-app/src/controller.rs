@@ -40,6 +40,11 @@ use crate::updates::{self, UpdateState};
 const SAVE_DELAY: Duration = Duration::from_millis(400);
 /// How often monitors, topmost and full screen are checked.
 const TICK: Duration = Duration::from_secs(2);
+/// How long the startup update check waits, so the telemetry thread can first
+/// report a session that is already live (it polls the sim every second).
+/// Until then the status reads `Waiting`, and the check must not download
+/// during a session (PKG-02).
+const UPDATE_GRACE: Duration = Duration::from_secs(10);
 
 /// Runs a Win32 window call on the next turn of the main loop, outside any
 /// App update: `SetWindowPos` sends messages that GPUI handles synchronously
@@ -139,41 +144,64 @@ pub struct Controller {
     update: UpdateState,
     /// A check is due once no live session is running.
     update_due: bool,
+    /// No check runs before this: see [`UPDATE_GRACE`].
+    updates_from: Instant,
     /// Crash reports are being sent.
     crash_sending: bool,
     /// `last_seen_version` changed at start and must be saved.
     version_changed: bool,
 }
 
-fn describe_notice(notice: &LoadNotice) -> String {
-    let name = |p: &Path| {
-        p.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
+/// What a load notice means for the driver, in their words, or `None` when it
+/// changes nothing they can see. File names, schema versions and parser errors
+/// go to the log only.
+fn describe_notice(notice: &LoadNotice, config: &AppConfig) -> Option<String> {
     match notice {
         LoadNotice::Migrated { path, from, to } => {
-            format!(
-                "Updated {} from settings version {from} to {to}.",
-                name(path)
-            )
+            tracing::info!(?path, from, to, "settings file migrated");
+            // v2 moved the old default edit shortcut (see `config_v1_to_v2`).
+            let config_file = path
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("config.toml"));
+            (config_file
+                && *from < 2
+                && config.hotkeys.toggle_edit_mode == slipstream_config::DEFAULT_EDIT_MODE_HOTKEY)
+                .then(|| {
+                    format!(
+                        "The shortcut for editing the layout is now {}. Ctrl+Shift+E is \
+                         taken by AMD Software on many PCs. You can change it under Shortcuts.",
+                        slipstream_config::DEFAULT_EDIT_MODE_HOTKEY
+                    )
+                })
         }
         LoadNotice::RecoveredFromBackup { path, reason, .. } => {
-            format!(
-                "A settings file was damaged ({reason}). Restored the backup {}.",
-                name(path)
+            tracing::warn!(?path, %reason, "restored settings from a backup");
+            Some(
+                "Some settings could not be read, so Slipstream went back to the last copy \
+                 it saved. Your most recent changes may be missing."
+                    .to_owned(),
             )
         }
-        LoadNotice::ResetToDefaults { reason, .. } => {
-            format!("config.toml was damaged ({reason}) and had no backup. Using default settings.")
+        LoadNotice::ResetToDefaults { corrupt, reason } => {
+            tracing::warn!(?corrupt, %reason, "settings reset to defaults");
+            Some(
+                "Your settings could not be read, so Slipstream started with the default \
+                 settings."
+                    .to_owned(),
+            )
         }
         LoadNotice::ProfileDropped { corrupt, reason } => {
-            format!(
-                "A profile was damaged ({reason}) and was moved to {}.",
-                name(corrupt)
+            tracing::warn!(?corrupt, %reason, "profile left out");
+            Some(
+                "One of your profiles could not be read, so it was left out. Its file is \
+                 kept in the settings folder (Advanced > Open settings folder)."
+                    .to_owned(),
             )
         }
-        _ => "Settings were repaired while loading.".to_owned(),
+        other => {
+            tracing::info!(?other, "settings notice");
+            None
+        }
     }
 }
 
@@ -185,11 +213,19 @@ impl Controller {
             Some(Ok(store)) => Some(store),
             Some(Err(error)) => {
                 tracing::error!(%error, "could not open the config folder");
-                notices.push(format!("Settings cannot be saved: {error}").into());
+                notices.push(
+                    "Slipstream cannot save settings on this PC, so changes last until it \
+                     closes. The log has the details."
+                        .into(),
+                );
                 None
             }
             None => {
-                notices.push("Settings cannot be saved: the system has no config folder.".into());
+                notices.push(
+                    "Slipstream cannot save settings on this PC, so changes last until it \
+                     closes."
+                        .into(),
+                );
                 None
             }
         };
@@ -198,12 +234,22 @@ impl Controller {
         if let Some(store) = &store {
             match store.load_config() {
                 Ok(loaded) => {
-                    notices.extend(loaded.notices.iter().map(|n| describe_notice(n).into()));
                     config = loaded.value;
+                    notices.extend(
+                        loaded
+                            .notices
+                            .iter()
+                            .filter_map(|n| describe_notice(n, &config))
+                            .map(SharedString::from),
+                    );
                 }
                 Err(error) => {
                     tracing::error!(%error, "could not read config.toml");
-                    notices.push(format!("Could not read the settings: {error}").into());
+                    notices.push(
+                        "Your settings could not be read, so Slipstream is using the default \
+                         settings for now."
+                            .into(),
+                    );
                 }
             }
         }
@@ -216,7 +262,13 @@ impl Controller {
         let mut profiles = match &store {
             Some(store) => match store.ensure_profiles(&primary) {
                 Ok(loaded) => {
-                    notices.extend(loaded.notices.iter().map(|n| describe_notice(n).into()));
+                    notices.extend(
+                        loaded
+                            .notices
+                            .iter()
+                            .filter_map(|n| describe_notice(n, &config))
+                            .map(SharedString::from),
+                    );
                     loaded.value
                 }
                 Err(error) => {
@@ -261,7 +313,11 @@ impl Controller {
             Ok(service) => Some(service),
             Err(error) => {
                 tracing::error!(%error, "could not start the telemetry thread");
-                notices.push(format!("Telemetry could not start: {error}").into());
+                notices.push(
+                    "Slipstream could not start reading iRacing data. Restart Slipstream; \
+                     if it happens again, the log has the details."
+                        .into(),
+                );
                 None
             }
         };
@@ -315,6 +371,7 @@ impl Controller {
             save_task: None,
             update: UpdateState::Idle,
             update_due: true,
+            updates_from: Instant::now() + UPDATE_GRACE,
             crash_sending: false,
             version_changed,
         };
@@ -361,7 +418,11 @@ impl Controller {
         if self.version_changed {
             self.schedule_save(cx);
         }
-        self.maybe_check_updates(cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(UPDATE_GRACE).await;
+            let _ = this.update(cx, |c, cx| c.maybe_check_updates(cx));
+        })
+        .detach();
         self.apply(cx);
     }
 
@@ -445,7 +506,14 @@ impl Controller {
     /// Runs a due check unless it is off, or a live session is running: the
     /// download must not compete with the sim (PKG-02).
     fn maybe_check_updates(&mut self, cx: &mut Context<Self>) {
-        if !self.update_due {
+        // Before the grace ends the status may still read `Waiting` during a
+        // live session; the task started in `start` checks again then.
+        if !self.update_due || Instant::now() < self.updates_from {
+            return;
+        }
+        // One check at a time: two would download into the same folder. The
+        // running one calls back here when it ends, while a check is still due.
+        if matches!(self.update, UpdateState::Checking) {
             return;
         }
         if !self.config.general.update_check {
@@ -479,6 +547,8 @@ impl Controller {
             let _ = this.update(cx, |c, cx| {
                 c.update = state;
                 cx.notify();
+                // The channel or the switch changed during the check.
+                c.maybe_check_updates(cx);
             });
         })
         .detach();
@@ -739,7 +809,7 @@ impl Controller {
         };
         let (layout, env) = self.stream_layout();
         let hide_in_garage = self.config.general.hide_in_garage;
-        let task = gpui_kit::open_window(options, cx, move |window, cx| {
+        let task = crate::overlay::open_see_through_window(options, cx, move |window, cx| {
             window.on_window_should_close(cx, |_, cx| {
                 // Closing the window turns the stream canvas off.
                 with_controller(cx, |c, cx| {
@@ -799,7 +869,7 @@ impl Controller {
         let env = self.env();
         let size = screen.size();
         let hide_in_garage = self.config.general.hide_in_garage;
-        let task = gpui_kit::open_window(options, cx, move |_, cx| {
+        let task = crate::overlay::open_see_through_window(options, cx, move |_, cx| {
             cx.new(|cx| OverlayCanvas::new(key, instances, env, size, hide_in_garage, cx))
         });
         cx.spawn(async move |this, cx| {
@@ -943,12 +1013,7 @@ impl Controller {
         let now = screens(cx);
         if now != self.screens {
             self.screens = now;
-            let keys: Vec<MonitorKey> = self.screens.iter().map(|s| s.key.clone()).collect();
-            if let Some(primary) = keys.first().cloned() {
-                for profile in &mut self.profiles {
-                    recover_layout(&mut profile.widgets, &keys, &primary);
-                }
-            }
+            self.recover_layouts();
             for canvas in self.canvases.drain(..) {
                 let _ = cx.update_window(canvas.window, |_, window, _| window.remove_window());
             }
@@ -1092,22 +1157,33 @@ impl Controller {
     pub fn add_widget(&mut self, kind: WidgetKind, monitor: &MonitorKey, cx: &mut Context<Self>) {
         let (w, h) = kind.default_size();
         let (mw, mh) = (f64::from(monitor.width), f64::from(monitor.height));
-        let rect = slipstream_config::LogicalRect::new(
-            ((mw - w) / 2.0).max(0.0),
-            ((mh - h) / 2.0).max(0.0),
-            w,
-            h,
-        );
+        let at = (((mw - w) / 2.0).max(0.0), ((mh - h) / 2.0).max(0.0));
+        self.add_widget_at(kind, monitor, at, cx);
+    }
+
+    /// Adds a widget of `kind` to `monitor` at its default size, with its
+    /// top-left corner at `at` and kept on the screen (EDIT-03). Returns its id.
+    pub fn add_widget_at(
+        &mut self,
+        kind: WidgetKind,
+        monitor: &MonitorKey,
+        at: (f64, f64),
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let (w, h) = kind.default_size();
+        let (mw, mh) = (f64::from(monitor.width), f64::from(monitor.height));
+        let rect = slipstream_config::LogicalRect::new(at.0, at.1, w, h).clamped_inside(mw, mh);
         let mut added = None;
         self.edit_profile(cx, |profile| {
             added = Some(profile.add_widget(kind, monitor.clone(), Some(rect)));
         });
-        if let Some(id) = added
+        if let Some(id) = added.clone()
             && let Some(canvas) = self.canvases.iter().find(|c| &c.key == monitor)
         {
             let layer = canvas.view.read(cx).layer().clone();
             layer.update(cx, |layer, cx| layer.select(vec![id], cx));
         }
+        added
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
@@ -1215,7 +1291,10 @@ impl Controller {
     pub fn toggle_overlays(&mut self, cx: &mut Context<Self>) {
         self.overlays_visible = !self.overlays_visible;
         if !self.overlays_visible && self.editing {
-            self.editing = false;
+            // Leave edit mode properly: it saves, goes back from sample data
+            // to the live sim and returns the foreground. It applies too.
+            self.set_editing(false, cx);
+            return;
         }
         self.apply(cx);
         self.style_canvases(cx);
@@ -1287,6 +1366,28 @@ impl Controller {
         let loaded = store.load_profiles();
         if let Some(loaded) = self.report("Loading profiles", loaded, cx) {
             self.profiles = loaded.value;
+            // An imported profile or shared layout names the monitors of the
+            // PC it came from; canvases match monitors exactly, so without
+            // this its widgets would show on no screen (PLAT-15).
+            self.recover_layouts();
+        }
+    }
+
+    /// Moves widgets of every profile off monitors that are not connected,
+    /// onto the main screen (PLAT-13, PLAT-15).
+    fn recover_layouts(&mut self) {
+        let keys: Vec<MonitorKey> = self.screens.iter().map(|s| s.key.clone()).collect();
+        let Some(primary) = keys.first().cloned() else {
+            return;
+        };
+        for profile in &mut self.profiles {
+            let moved = recover_layout(&mut profile.widgets, &keys, &primary);
+            if !moved.is_empty() {
+                tracing::info!(
+                    profile_widgets = moved.len(),
+                    "moved widgets from a missing monitor"
+                );
+            }
         }
     }
 

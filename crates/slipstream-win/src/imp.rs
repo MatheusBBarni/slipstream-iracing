@@ -15,14 +15,16 @@ use windows::Win32::System::Registry::{
     RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
 };
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::HiDpi::{
+    GetDpiForMonitor, GetDpiForSystem, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
+};
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IsWindow,
-    LWA_ALPHA, MONITORINFOF_PRIMARY, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, WS_CAPTION,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+    LWA_ALPHA, MONITORINFOF_PRIMARY, SM_CXSMICON, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+    WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR};
 
@@ -213,6 +215,14 @@ pub fn monitors() -> Vec<MonitorInfo> {
     }
     out.sort_by_key(|m| !m.is_primary);
     out
+}
+
+/// Side of the shell's small icons, such as the tray icon, in pixels at the
+/// system DPI: 16 at 100 % scaling, 24 at 150 %.
+pub fn small_icon_size() -> u32 {
+    // SAFETY: neither call takes pointers; both only read system settings.
+    let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()) };
+    u32::try_from(size).ok().filter(|&s| s > 0).unwrap_or(16)
 }
 
 /// True while an app runs in exclusive full screen (D3D), where no overlay

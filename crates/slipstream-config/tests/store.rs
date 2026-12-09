@@ -122,7 +122,7 @@ fn out_of_range_theme_is_clamped_on_load() {
     let store = store(&dir);
     fs::write(
         store.config_path(),
-        "schema_version = 1\n[theme]\nfont_scale = 9.0\nbackground_opacity = nan\n",
+        "schema_version = 2\n[theme]\nfont_scale = 9.0\nbackground_opacity = nan\n",
     )
     .unwrap();
     let theme = store.load_config().unwrap().value.theme;
@@ -198,7 +198,7 @@ fn invalid_colour_counts_as_corruption() {
     store.save_config(&config_named("newer")).unwrap();
     fs::write(
         store.config_path(),
-        "schema_version = 1\n[theme]\naccent = \"blue\"\n",
+        "schema_version = 2\n[theme]\naccent = \"blue\"\n",
     )
     .unwrap();
     let loaded = store.load_config().unwrap();
@@ -252,7 +252,10 @@ fn v0_config_file_is_migrated_and_resaved() {
         }]
     );
     let saved = fs::read_to_string(store.config_path()).unwrap();
-    assert!(saved.starts_with("schema_version = 1"), "{saved}");
+    assert!(
+        saved.starts_with(&format!("schema_version = {CURRENT_SCHEMA_VERSION}")),
+        "{saved}"
+    );
     assert_eq!(
         fs::read_to_string(store.backup_path("config", 1)).unwrap(),
         v0

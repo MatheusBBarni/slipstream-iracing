@@ -7,14 +7,17 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Bounds, Context, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
-    Subscription, Window, canvas, div, relative,
+    App, Bounds, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Point, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas, div, px, relative,
 };
-use slipstream_config::LogicalRect;
+use slipstream_config::{LogicalRect, WidgetInstance, WidgetKind};
 
 use crate::controller::controller;
 use crate::screens::Screen;
@@ -31,6 +34,9 @@ const MIN_ASPECT: f64 = 1.6;
 const MAX_ASPECT: f64 = 3.2;
 /// Pointer travel, in window pixels, before a press becomes a drag.
 const DRAG_THRESHOLD: f32 = 3.0;
+/// Smallest drawn height of a widget box, in pixels: one line of its name
+/// plus the selection border.
+const MIN_BOX_HEIGHT: f32 = 20.0;
 
 /// A rectangle in global logical coordinates, the space screens live in.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -150,6 +156,8 @@ struct Placed {
 pub struct LayoutMap {
     selected: Option<String>,
     drag: Option<Drag>,
+    /// Where the last right click on the map landed, in global units.
+    menu_at: Option<(f64, f64)>,
     /// The map's bounds in window pixels, from the last paint.
     bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The global area the last render showed.
@@ -163,6 +171,7 @@ impl LayoutMap {
         Self {
             selected: None,
             drag: None,
+            menu_at: None,
             bounds: Rc::new(Cell::new(Bounds::default())),
             frame: frame(&[]).0,
             _observe: observe,
@@ -226,6 +235,163 @@ impl LayoutMap {
             drag.moved = true;
         }
         drag.at = (pointer.0 - drag.grab.0, pointer.1 - drag.grab.1);
+        cx.notify();
+    }
+
+    /// Actions for the selected widget, so it can be opened, turned off or
+    /// removed without finding its page (EDIT-04). Each is one undo step.
+    fn selection_bar(
+        &self,
+        chosen: Option<(String, &'static str, bool)>,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let muted = cx.theme().muted_foreground;
+        let Some((id, name, enabled)) = chosen else {
+            return h_flex()
+                .min_h(px(28.))
+                .text_sm()
+                .text_color(muted)
+                .child("Select a widget to open its settings, turn it off or remove it.");
+        };
+        let (open, toggle, remove) = (id.clone(), id.clone(), id);
+        h_flex()
+            .min_h(px(28.))
+            .gap_2()
+            .text_sm()
+            .child(div().flex_1().truncate().child(format!("{name} selected")))
+            .child(
+                Button::new("map-open")
+                    .small()
+                    .outline()
+                    .label("Open settings")
+                    .on_click(move |_, _, cx| crate::settings::inspect(open.clone(), cx)),
+            )
+            .child(
+                Button::new("map-toggle")
+                    .small()
+                    .outline()
+                    .label(if enabled { "Turn off" } else { "Turn on" })
+                    .on_click(move |_, _, cx| {
+                        if let Some(c) = controller(cx) {
+                            let id = toggle.clone();
+                            c.update(cx, |c, cx| {
+                                c.edit_widget(&id, cx, |w| w.enabled = !w.enabled)
+                            });
+                        }
+                    }),
+            )
+            .child(
+                Button::new("map-remove")
+                    .small()
+                    .outline()
+                    .danger()
+                    .label("Remove")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected = None;
+                        if let Some(c) = controller(cx) {
+                            let id = remove.clone();
+                            c.update(cx, |c, cx| {
+                                c.edit_profile(cx, |p| {
+                                    p.remove_widget(&id);
+                                })
+                            });
+                        }
+                        cx.notify();
+                    })),
+            )
+    }
+
+    /// A widget box's content, with its right-click menu: the same actions as
+    /// the selection bar, plus lock. A right click also selects the widget.
+    fn widget_menu(
+        &self,
+        placed: &Placed,
+        label: SharedString,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let id = placed.id.clone();
+        let (enabled, locked) = (placed.enabled, placed.locked);
+        let map = cx.entity().downgrade();
+        let select = id.clone();
+        div()
+            .id(SharedString::from(format!("map-menu-{id}")))
+            .size_full()
+            .px_1()
+            .truncate()
+            .child(label)
+            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Right {
+                    this.drag = None;
+                    this.selected = Some(select.clone());
+                    cx.notify();
+                }
+            }))
+            .context_menu(move |menu, _, _| {
+                let edit = |id: &String, f: fn(&mut WidgetInstance)| {
+                    let id = id.clone();
+                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        if let Some(c) = controller(cx) {
+                            c.update(cx, |c, cx| c.edit_widget(&id, cx, f));
+                        }
+                    }
+                };
+                let open = id.clone();
+                let remove = id.clone();
+                let map = map.clone();
+                menu.item(
+                    PopupMenuItem::new("Open settings")
+                        .on_click(move |_, _, cx| crate::settings::inspect(open.clone(), cx)),
+                )
+                .item(
+                    PopupMenuItem::new(if enabled { "Turn off" } else { "Turn on" })
+                        .on_click(edit(&id, |w| w.enabled = !w.enabled)),
+                )
+                .item(
+                    PopupMenuItem::new(if locked { "Unlock" } else { "Lock in place" })
+                        .on_click(edit(&id, |w| w.locked = !w.locked)),
+                )
+                .separator()
+                .item(PopupMenuItem::new("Remove").on_click(move |_, _, cx| {
+                    if let Some(map) = map.upgrade() {
+                        map.update(cx, |map, cx| {
+                            map.selected = None;
+                            cx.notify();
+                        });
+                    }
+                    if let Some(c) = controller(cx) {
+                        let id = remove.clone();
+                        c.update(cx, |c, cx| {
+                            c.edit_profile(cx, |p| {
+                                p.remove_widget(&id);
+                            })
+                        });
+                    }
+                }))
+            })
+    }
+
+    /// Adds `kind` where the map was right-clicked, on the screen under that
+    /// point (or the nearest one), and selects it.
+    fn add_at_menu(&mut self, kind: WidgetKind, cx: &mut Context<Self>) {
+        let Some(at) = self.menu_at.take() else {
+            return;
+        };
+        let Some(c) = controller(cx) else {
+            return;
+        };
+        let screens: Vec<Screen> = c.read(cx).screens().to_vec();
+        let areas: Vec<Area> = screens.iter().map(Area::of).collect();
+        let Some(i) = drop_target(&areas, at) else {
+            return;
+        };
+        let (Some(screen), Some(area)) = (screens.get(i), areas.get(i)) else {
+            return;
+        };
+        let rect = dropped_rect(*area, at, kind.default_size());
+        let key = screen.key.clone();
+        self.selected = c.update(cx, |c, cx| {
+            c.add_widget_at(kind, &key, (rect.x, rect.y), cx)
+        });
         cx.notify();
     }
 
@@ -311,9 +477,16 @@ impl Render for LayoutMap {
                 .h(relative((area.height / view.height) as f32))
         };
 
+        let chosen = self
+            .selected
+            .as_ref()
+            .and_then(|id| widgets.iter().find(|w| &w.id == id))
+            .map(|w| (w.id.clone(), w.kind.display_name(), w.enabled));
+        let bar = self.selection_bar(chosen, cx);
+
         let bounds = self.bounds.clone();
         let dragging = self.drag.as_ref().is_some_and(|d| d.moved);
-        div()
+        let map = div()
             .id("layout-map")
             .relative()
             .w_full()
@@ -378,14 +551,19 @@ impl Render for LayoutMap {
                 let id = SharedString::from(format!("map-{}", w.id));
                 let locked = w.locked;
                 let area = w.area;
+                let tip = label.clone();
                 place(area, div())
                     .id(id)
+                    // Thin widgets such as the Session Header are only a few
+                    // pixels tall at map scale: grow the box down so its name
+                    // fits, and name it in a tooltip when the width cuts it.
+                    .min_h(px(MIN_BOX_HEIGHT))
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .overflow_hidden()
                     .rounded(theme.radius)
                     .bg(theme.accent)
                     .text_color(theme.accent_foreground)
                     .text_xs()
-                    .px_1()
                     .map(|el| {
                         if selected {
                             el.border_2().border_color(theme.primary)
@@ -395,7 +573,7 @@ impl Render for LayoutMap {
                     })
                     .when(!w.enabled, |el| el.opacity(0.5))
                     .when(!locked && !dragging, |el| el.cursor_grab())
-                    .child(div().truncate().child(label))
+                    .child(self.widget_menu(&w, label, cx))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -420,6 +598,30 @@ impl Render for LayoutMap {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.drop(cx)),
             )
+            // Capture runs before any menu opens: remember where the right
+            // click landed, for "Add a widget here".
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, _| {
+                if event.button == MouseButton::Right {
+                    this.menu_at = this.to_global(event.position);
+                }
+            }))
+            .context_menu({
+                let map = cx.entity().downgrade();
+                move |menu, _, _| {
+                    let menu = menu.label("Add a widget here");
+                    WidgetKind::ALL.into_iter().fold(menu, |menu, kind| {
+                        let map = map.clone();
+                        menu.item(PopupMenuItem::new(kind.display_name()).on_click(
+                            move |_, _, cx| {
+                                if let Some(map) = map.upgrade() {
+                                    map.update(cx, |map, cx| map.add_at_menu(kind, cx));
+                                }
+                            },
+                        ))
+                    })
+                }
+            });
+        v_flex().w_full().gap_2().child(map).child(bar)
     }
 }
 

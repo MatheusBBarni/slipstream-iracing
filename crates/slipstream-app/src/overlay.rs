@@ -5,15 +5,50 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui_kit::base::Root;
 use gpui_kit::{
-    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
+    Task, Window, WindowOptions, div, px, transparent_black,
 };
 use slipstream_config::{MonitorKey, WidgetInstance, WidgetKind};
 use slipstream_widgets::editor::{Align, Axis};
 use slipstream_widgets::{HudEvent, HudLayer, HudPalette, PresentEnv};
 
 use crate::controller::{controller, with_controller};
+
+/// Opens a window like [`gpui_kit::open_window`], but with nothing painted
+/// behind the view. GPUI Kit's root fills every window with the theme
+/// background, which turned the whole overlay canvas into an opaque dark
+/// sheet over the desktop; the canvas and a transparent stream canvas must
+/// show what is behind them (PLAT-10, STR-02).
+pub fn open_see_through_window<V: Render>(
+    options: WindowOptions,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) -> Task<anyhow::Result<(AnyWindowHandle, Entity<V>)>> {
+    let built = Rc::new(RefCell::new(None));
+    let window = cx.open_window(options, {
+        let built = built.clone();
+        move |window, cx| {
+            let view = build(window, cx);
+            *built.borrow_mut() = Some(view.clone());
+            // `Root` applies its own style after the theme's, so this wins.
+            cx.new(|cx| Root::new(view, window, cx).bg(transparent_black()))
+        }
+    });
+    cx.spawn(async move |_| {
+        let window = window.await?;
+        let view = built
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("the window opened without its view"))?;
+        Ok((window.into(), view))
+    })
+}
 
 pub struct OverlayCanvas {
     key: MonitorKey,

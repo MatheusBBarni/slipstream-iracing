@@ -21,6 +21,7 @@ Build: gpui-kit 0.13.0 (gpui-pre 0.3.16), pitwall 0.1.0, Windows 11 Pro 26300.
 - GPUI answers `WM_MOUSEACTIVATE` with `MA_ACTIVATE`. Focus is therefore protected by click-through, not by `WS_EX_NOACTIVATE` alone. A locked canvas never receives the click that would activate it.
 - `SetWindowPos` sends messages that GPUI handles synchronously. Calling it inside an App update makes GPUI log "RefCell already borrowed". The app runs every Win32 call on the next turn of the main loop instead (`win32_later` in `slipstream-app`).
 - Not yet checked over a running borderless iRacing window. That check needs the sim and stays on the M1 checklist.
+- The spike read the styles back but never looked at the pixels. GPUI Kit wraps every window in a `Root` whose component style fills it with the theme background, so the canvas covered the desktop with an opaque dark sheet that also hid the settings window. The canvas and the stream canvas now open through `overlay::open_see_through_window`, which gives the `Root` a transparent background. Checked on Windows 11: empty canvas areas read the same colour as the desktop with no canvas open, and widgets still draw. The styles above are unchanged.
 
 ## Spike 2: pitwall exposes `CarIdx*` arrays and the session YAML
 

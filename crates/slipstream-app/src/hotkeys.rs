@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use global_hotkey::hotkey::HotKey;
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui_kit::{App, AsyncApp, Global};
 
@@ -35,22 +35,46 @@ fn bindings(cx: &App) -> Vec<(String, Action)> {
     let Some(controller) = controller(cx) else {
         return Vec::new();
     };
-    let keys = &controller.read(cx).config().hotkeys;
+    let controller = controller.read(cx);
+    let keys = &controller.config().hotkeys;
     let mut out = vec![
         (keys.toggle_overlays.clone(), Action::ToggleOverlays),
         (keys.toggle_edit_mode.clone(), Action::ToggleEdit),
         (keys.cycle_profile.clone(), Action::CycleProfile),
     ];
     for (id, combo) in &keys.widgets {
-        out.push((combo.clone(), Action::ToggleWidget(id.clone())));
+        // A removed widget keeps its entry, so undoing the removal brings the
+        // shortcut back, but it must not hold the keys while it is gone.
+        let placed = controller
+            .profiles()
+            .iter()
+            .any(|profile| profile.widget(id).is_some());
+        if placed {
+            out.push((combo.clone(), Action::ToggleWidget(id.clone())));
+        }
     }
     out.retain(|(combo, _)| !combo.trim().is_empty());
     out
 }
 
-/// Parses a binding such as `Ctrl+Shift+O`.
+/// Parses a binding such as `Ctrl+Shift+O`. A global hotkey takes its keys
+/// from every app, the sim included, so a plain key needs Ctrl, Alt or Win
+/// with it; function keys may stand alone or with Shift.
 pub fn parse(combo: &str) -> Result<HotKey, String> {
-    combo.trim().parse::<HotKey>().map_err(|e| e.to_string())
+    let hotkey = combo.trim().parse::<HotKey>().map_err(|e| e.to_string())?;
+    let strong = Modifiers::CONTROL | Modifiers::ALT | Modifiers::META;
+    if hotkey.mods.intersects(strong) || is_function_key(hotkey.key) {
+        Ok(hotkey)
+    } else {
+        Err("a shortcut needs Ctrl, Alt or Win, unless it is a function key".to_owned())
+    }
+}
+
+fn is_function_key(key: Code) -> bool {
+    // `Code` prints function keys as "F1" to "F35".
+    key.to_string()
+        .strip_prefix('F')
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Starts listening. Logs and returns quietly if the OS refuses.
@@ -149,9 +173,26 @@ mod tests {
 
     #[test]
     fn default_bindings_parse() {
-        for combo in ["Ctrl+Shift+O", "Ctrl+Shift+E", "Ctrl+Shift+P", "Alt+F1"] {
+        let defaults = slipstream_config::Hotkeys::default();
+        for combo in [
+            defaults.toggle_overlays.as_str(),
+            defaults.toggle_edit_mode.as_str(),
+            defaults.cycle_profile.as_str(),
+            "Alt+F1",
+        ] {
             assert!(parse(combo).is_ok(), "{combo}");
         }
         assert!(parse("Ctrl+").is_err());
+    }
+
+    #[test]
+    fn plain_keys_need_a_modifier() {
+        // What typing "Ctrl+Shift+C" passes through, or a slip of the hand.
+        for combo in ["C", "Shift+S", "7", "Space"] {
+            assert!(parse(combo).is_err(), "{combo}");
+        }
+        for combo in ["F9", "Shift+F9", "Ctrl+S", "Alt+1"] {
+            assert!(parse(combo).is_ok(), "{combo}");
+        }
     }
 }

@@ -28,3 +28,7 @@ tracing-subscriber.workspace = true
 tray-icon.workspace = true
 ureq.workspace = true
 velopack.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true
+resvg.workspace = true

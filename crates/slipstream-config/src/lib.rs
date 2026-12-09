@@ -22,9 +22,9 @@ mod profile;
 mod store;
 
 pub use app::{
-    AppConfig, AutoSwitchRule, CORNER_RADIUS_RANGE, FONT_SCALE_RANGE, FuelUnit, General, Hotkeys,
-    Palette, SessionKind, SpeedUnit, StreamBackground, StreamCanvas, TemperatureUnit, TextTone,
-    Theme, Units, UpdateChannel, select_profile,
+    AppConfig, AutoSwitchRule, CORNER_RADIUS_RANGE, DEFAULT_EDIT_MODE_HOTKEY, FONT_SCALE_RANGE,
+    FuelUnit, General, Hotkeys, Palette, SessionKind, SpeedUnit, StreamBackground, StreamCanvas,
+    TemperatureUnit, TextTone, Theme, Units, UpdateChannel, select_profile,
 };
 pub use colour::{HexColour, HexColourError};
 pub use error::ConfigError;

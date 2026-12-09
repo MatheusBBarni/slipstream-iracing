@@ -3,7 +3,10 @@
 //! the widget's settings schema (EDIT-04). Every change applies live
 //! (PLAT-22) through the controller.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -16,7 +19,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Bounds, Context, Entity, Global, IntoElement,
-    ParentElement, PathPromptOptions, Render, SharedString, Styled, TitlebarOptions, Window,
+    ParentElement, PathPromptOptions, Render, SharedString, Styled, Task, TitlebarOptions, Window,
     WindowBounds, WindowOptions, div, px, size,
 };
 use slipstream_config::{
@@ -36,6 +39,8 @@ use crate::screens::Screen;
 #[derive(Default)]
 struct SettingsWindow {
     handle: Option<AnyWindowHandle>,
+    /// The window is being created: a second request must not open another.
+    opening: bool,
     /// A setting item to scroll to the next time the window renders.
     reveal: Option<SharedString>,
 }
@@ -71,6 +76,12 @@ fn open_now(cx: &mut App) {
             return;
         }
     }
+    let state = cx.default_global::<SettingsWindow>();
+    if state.opening {
+        // The window in flight shows the requested item on its first render.
+        return;
+    }
+    state.opening = true;
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -87,11 +98,16 @@ fn open_now(cx: &mut App) {
     let task = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| SettingsView::new(window, cx))
     });
-    cx.spawn(async move |cx: &mut AsyncApp| match task.await {
-        Ok((handle, _)) => {
-            cx.update(|cx| cx.default_global::<SettingsWindow>().handle = Some(handle));
-        }
-        Err(error) => tracing::error!(%error, "could not open the settings window"),
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let opened = task.await;
+        cx.update(|cx| {
+            let state = cx.default_global::<SettingsWindow>();
+            state.opening = false;
+            match opened {
+                Ok((handle, _)) => state.handle = Some(handle),
+                Err(error) => tracing::error!(%error, "could not open the settings window"),
+            }
+        });
     })
     .detach();
 }
@@ -157,6 +173,27 @@ fn set_config(cx: &mut App, f: impl FnOnce(&mut AppConfig)) {
     update(cx, |c, cx| c.update_config(cx, f));
 }
 
+/// A group with a heading. The heading is the group's first row rather than
+/// the Settings component's group title: a component title also lists the
+/// group under its page in the sidebar, and that entry follows the scroll
+/// position, so it jumped to the last group as soon as a short page reached
+/// its end. Pages are the only sidebar entries now. Like the component's
+/// title, the heading hides while a search runs.
+fn section(title: impl Into<SharedString>, description: Option<&'static str>) -> SettingGroup {
+    let title = title.into();
+    SettingGroup::new().item(SettingItem::render(move |_, _, cx| {
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .gap_1()
+            .text_color(muted)
+            .line_height(gpui_kit::relative(1.25))
+            .child(title.clone())
+            .when_some(description, |el, description| {
+                el.child(div().text_sm().child(description))
+            })
+    }))
+}
+
 fn switch(
     title: &'static str,
     get: fn(&AppConfig) -> bool,
@@ -180,6 +217,87 @@ fn options(pairs: &[(&'static str, &'static str)]) -> Vec<(SharedString, SharedS
 
 fn button(id: impl Into<gpui_kit::ElementId>, label: &'static str) -> Button {
     Button::new(id).small().outline().label(label)
+}
+
+/// How long a shortcut field waits after the last keystroke before it saves:
+/// "Ctrl+S" on the way to "Ctrl+Shift+O" must never become a live hotkey.
+const SHORTCUT_SETTLE: Duration = Duration::from_millis(900);
+
+/// What is being typed into the validated text fields.
+#[derive(Default)]
+struct FieldDrafts(HashMap<SharedString, FieldDraft>);
+
+impl Global for FieldDrafts {}
+
+struct FieldDraft {
+    text: SharedString,
+    /// The saved value when `text` was typed. The draft shows only while the
+    /// saved value is still this one, so an undo or a profile switch wins.
+    base: SharedString,
+    /// A save waiting for the typing to settle; dropped by the next keystroke.
+    _save: Option<Task<()>>,
+}
+
+/// A text field that keeps what the user types even when it is not a valid
+/// value yet. The Settings component puts the saved value back into an input
+/// whenever the two differ, which would undo every keystroke of a half-typed
+/// colour or shortcut. `save` stores the text if it is valid and ignores it
+/// otherwise; with `settle` it runs only once typing has paused.
+fn draft_input(
+    key: impl Into<SharedString>,
+    settle: Option<Duration>,
+    saved: impl Fn(&App) -> SharedString + 'static,
+    save: impl Fn(&str, &mut App) + 'static,
+) -> SettingField<SharedString> {
+    let key: SharedString = key.into();
+    let saved = Rc::new(saved);
+    let save = Rc::new(save);
+    let (get_key, get_saved) = (key.clone(), saved.clone());
+    SettingField::input(
+        move |cx| {
+            let now = get_saved(cx);
+            match cx
+                .try_global::<FieldDrafts>()
+                .and_then(|drafts| drafts.0.get(&get_key))
+            {
+                Some(draft) if draft.base == now => draft.text.clone(),
+                _ => now,
+            }
+        },
+        move |text: SharedString, cx| {
+            let pending = match settle {
+                None => {
+                    save(&text, cx);
+                    None
+                }
+                Some(delay) => {
+                    let (key, saved, save, text) =
+                        (key.clone(), saved.clone(), save.clone(), text.clone());
+                    Some(cx.spawn(async move |cx: &mut AsyncApp| {
+                        cx.background_executor().timer(delay).await;
+                        cx.update(|cx| {
+                            save(&text, cx);
+                            let base = saved(cx);
+                            if let Some(draft) = cx.default_global::<FieldDrafts>().0.get_mut(&key)
+                                && draft.text == text
+                            {
+                                draft.base = base;
+                            }
+                        });
+                    }))
+                }
+            };
+            let base = saved(cx);
+            cx.default_global::<FieldDrafts>().0.insert(
+                key.clone(),
+                FieldDraft {
+                    text,
+                    base,
+                    _save: pending,
+                },
+            );
+        },
+    )
 }
 
 /// Asks for a file and hands the choice to `then`.
@@ -215,151 +333,147 @@ fn pick_save(cx: &mut App, name: String, then: impl FnOnce(PathBuf, &mut App) + 
 // ----- Pages -----
 
 fn general_page() -> SettingPage {
-    let connection = SettingGroup::new()
-        .title("Connection")
-        .item(SettingItem::render(|_, _, cx| {
-            let theme = cx.theme().clone();
-            let (status, replay_path) = read(cx, |c| {
-                (
-                    Some(c.status().clone()),
-                    c.replay_path().map(|p| p.to_path_buf()),
-                )
-            });
-            let status = status.unwrap_or_default();
-            let source = match status.source {
-                Some(SourceKind::Live) => "Live sim",
-                Some(SourceKind::Replay) => "Replay file",
-                Some(SourceKind::Mock) => "Sample data",
-                None => "None",
-            };
-            let file = replay_path
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .map(|n| format!(" ({n})"))
-                .unwrap_or_default();
-            v_flex()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .child(status.connection.label()),
-                        )
-                        .child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(format!("Source: {source}{file}")),
-                        ),
-                )
-                .when_some(status.message.clone(), |d, message| {
-                    d.child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(message),
-                    )
-                })
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            button("source-live", "Wait for iRacing").on_click(|_, _, cx| {
-                                update(cx, |c, cx| c.use_live(cx));
-                            }),
-                        )
-                        .child(
-                            button("source-replay", "Open replay…").on_click(|_, _, cx| {
-                                pick_file(cx, |path, cx| {
-                                    update(cx, |c, cx| c.open_replay(path, cx))
-                                });
-                            }),
-                        )
-                        .child(
-                            button("source-mock", "Use sample data").on_click(|_, _, cx| {
-                                update(cx, |c, cx| c.use_mock(cx));
-                            }),
-                        ),
-                )
-        }));
-
-    let replay = SettingGroup::new()
-        .title("Replay")
-        .description("Play an .ibt telemetry file. Widgets show it as if it were live.")
-        .item(SettingItem::render(|_, _, cx| {
-            let position = read(cx, |c| c.status().replay);
-            let theme = cx.theme().clone();
-            match position {
-                None => div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child("No replay is playing.")
-                    .into_any_element(),
-                Some(p) => h_flex()
+    let connection = section("Connection", None).item(SettingItem::render(|_, _, cx| {
+        let theme = cx.theme().clone();
+        let (status, replay_path) = read(cx, |c| {
+            (
+                Some(c.status().clone()),
+                c.replay_path().map(|p| p.to_path_buf()),
+            )
+        });
+        let status = status.unwrap_or_default();
+        let source = match status.source {
+            Some(SourceKind::Live) => "Live sim",
+            Some(SourceKind::Replay) => "Replay file",
+            Some(SourceKind::Mock) => "Sample data",
+            None => "None",
+        };
+        let file = replay_path
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .map(|n| format!(" ({n})"))
+            .unwrap_or_default();
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
                     .gap_2()
                     .child(
-                        button("replay-toggle", if p.paused { "Play" } else { "Pause" }).on_click(
-                            move |_, _, cx| {
-                                let command = if p.paused {
-                                    ReplayCommand::Play
-                                } else {
-                                    ReplayCommand::Pause
-                                };
-                                read(cx, |c| {
-                                    c.replay(command);
-                                });
-                            },
-                        ),
-                    )
-                    .child(
-                        button("replay-back", "Back 30 s").on_click(move |_, _, cx| {
-                            let at = ((p.current_s - 30.0) / p.duration_s.max(1.0)).clamp(0.0, 1.0);
-                            read(cx, |c| c.replay(ReplayCommand::Seek(at)));
-                        }),
-                    )
-                    .child(
-                        button("replay-forward", "Forward 30 s").on_click(move |_, _, cx| {
-                            let at = ((p.current_s + 30.0) / p.duration_s.max(1.0)).clamp(0.0, 1.0);
-                            read(cx, |c| c.replay(ReplayCommand::Seek(at)));
-                        }),
+                        div()
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .child(status.connection.label()),
                     )
                     .child(
                         div()
-                            .font_features(slipstream_widgets::parts::tabular())
-                            .child(format!(
-                                "{} / {}  at {}x",
-                                clock(Some(p.current_s)),
-                                clock(Some(p.duration_s)),
-                                p.speed
-                            )),
+                            .text_color(theme.muted_foreground)
+                            .child(format!("Source: {source}{file}")),
+                    ),
+            )
+            .when_some(status.message.clone(), |d, message| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(message),
+                )
+            })
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button("source-live", "Wait for iRacing").on_click(|_, _, cx| {
+                            update(cx, |c, cx| c.use_live(cx));
+                        }),
                     )
-                    .into_any_element(),
-            }
-        }))
-        .item(SettingItem::new(
-            "Speed",
-            SettingField::dropdown(
-                options(&[
-                    ("0.5", "0.5x"),
-                    ("1", "1x"),
-                    ("2", "2x"),
-                    ("4", "4x"),
-                    ("8", "8x"),
-                ]),
-                |cx| {
-                    let speed = read(cx, |c| c.status().replay.map(|p| p.speed).unwrap_or(1.0));
-                    SharedString::from(format!("{speed}"))
-                },
-                |value, cx| {
-                    if let Ok(speed) = value.parse::<f64>() {
-                        read(cx, |c| c.replay(ReplayCommand::Speed(speed)));
-                    }
-                },
-            ),
-        ));
+                    .child(
+                        button("source-replay", "Open replay…").on_click(|_, _, cx| {
+                            pick_file(cx, |path, cx| update(cx, |c, cx| c.open_replay(path, cx)));
+                        }),
+                    )
+                    .child(
+                        button("source-mock", "Use sample data").on_click(|_, _, cx| {
+                            update(cx, |c, cx| c.use_mock(cx));
+                        }),
+                    ),
+            )
+    }));
 
-    let startup = SettingGroup::new()
-        .title("Startup")
+    let replay = section(
+        "Replay",
+        Some("Play an .ibt telemetry file. Widgets show it as if it were live."),
+    )
+    .item(SettingItem::render(|_, _, cx| {
+        let position = read(cx, |c| c.status().replay);
+        let theme = cx.theme().clone();
+        match position {
+            None => div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child("No replay is playing.")
+                .into_any_element(),
+            Some(p) => h_flex()
+                .gap_2()
+                .child(
+                    button("replay-toggle", if p.paused { "Play" } else { "Pause" }).on_click(
+                        move |_, _, cx| {
+                            let command = if p.paused {
+                                ReplayCommand::Play
+                            } else {
+                                ReplayCommand::Pause
+                            };
+                            read(cx, |c| {
+                                c.replay(command);
+                            });
+                        },
+                    ),
+                )
+                .child(
+                    button("replay-back", "Back 30 s").on_click(move |_, _, cx| {
+                        let at = ((p.current_s - 30.0) / p.duration_s.max(1.0)).clamp(0.0, 1.0);
+                        read(cx, |c| c.replay(ReplayCommand::Seek(at)));
+                    }),
+                )
+                .child(
+                    button("replay-forward", "Forward 30 s").on_click(move |_, _, cx| {
+                        let at = ((p.current_s + 30.0) / p.duration_s.max(1.0)).clamp(0.0, 1.0);
+                        read(cx, |c| c.replay(ReplayCommand::Seek(at)));
+                    }),
+                )
+                .child(
+                    div()
+                        .font_features(slipstream_widgets::parts::tabular())
+                        .child(format!(
+                            "{} / {}  at {}x",
+                            clock(Some(p.current_s)),
+                            clock(Some(p.duration_s)),
+                            p.speed
+                        )),
+                )
+                .into_any_element(),
+        }
+    }))
+    .item(SettingItem::new(
+        "Speed",
+        SettingField::dropdown(
+            options(&[
+                ("0.5", "0.5x"),
+                ("1", "1x"),
+                ("2", "2x"),
+                ("4", "4x"),
+                ("8", "8x"),
+            ]),
+            |cx| {
+                let speed = read(cx, |c| c.status().replay.map(|p| p.speed).unwrap_or(1.0));
+                SharedString::from(format!("{speed}"))
+            },
+            |value, cx| {
+                if let Ok(speed) = value.parse::<f64>() {
+                    read(cx, |c| c.replay(ReplayCommand::Speed(speed)));
+                }
+            },
+        ),
+    ));
+
+    let startup = section("Startup", None)
         .item(switch(
             "Start with Windows",
             |c| c.general.autostart,
@@ -376,8 +490,7 @@ fn general_page() -> SettingPage {
             |c, v| c.general.close_to_tray = v,
         ));
 
-    let overlays = SettingGroup::new()
-        .title("Overlays")
+    let overlays = section("Overlays", None)
         .item(switch(
             "Hide overlays in the garage",
             |c| c.general.hide_in_garage,
@@ -394,8 +507,7 @@ fn general_page() -> SettingPage {
             .description("Turns every widget off and uses the default theme, so you can recover from a broken layout."),
         );
 
-    let updates = SettingGroup::new()
-        .title("Updates")
+    let updates = section("Updates", None)
         .item(
             switch(
                 "Check for updates",
@@ -459,7 +571,7 @@ fn general_page() -> SettingPage {
                 )
         }));
 
-    let privacy = SettingGroup::new().title("Privacy").item(
+    let privacy = section("Privacy", None).item(
         switch(
             "Allow sending crash reports",
             |c| c.general.crash_reports,
@@ -493,108 +605,109 @@ fn streaming_page(cx: &App) -> SettingPage {
             .collect::<Vec<_>>()
     }));
 
-    let canvas = SettingGroup::new()
-        .title("Stream canvas")
-        .description(
+    let canvas = section(
+        "Stream canvas",
+        Some(
             "A 1920×1080 window for OBS Window Capture. It is a normal window: it can sit \
              on another monitor or behind other windows, and it never covers the sim.",
+        ),
+    )
+    .item(
+        SettingItem::new(
+            "Show the stream canvas",
+            SettingField::switch(
+                |cx| read(cx, |c| c.config().stream.enabled),
+                |value, cx| update(cx, |c, cx| c.set_stream(value, cx)),
+            ),
         )
-        .item(
-            SettingItem::new(
-                "Show the stream canvas",
-                SettingField::switch(
-                    |cx| read(cx, |c| c.config().stream.enabled),
-                    |value, cx| update(cx, |c, cx| c.set_stream(value, cx)),
-                ),
-            )
-            .id("stream-enabled"),
+        .id("stream-enabled"),
+    )
+    .item(
+        SettingItem::new(
+            "Profile",
+            SettingField::dropdown(
+                profiles,
+                |cx| {
+                    SharedString::from(
+                        read(cx, |c| c.config().stream.profile.clone()).unwrap_or_default(),
+                    )
+                },
+                |value, cx| {
+                    let name = (!value.is_empty()).then(|| value.to_string());
+                    set_config(cx, |c| c.stream.profile = name);
+                },
+            ),
         )
-        .item(
-            SettingItem::new(
-                "Profile",
-                SettingField::dropdown(
-                    profiles,
-                    |cx| {
-                        SharedString::from(
-                            read(cx, |c| c.config().stream.profile.clone()).unwrap_or_default(),
-                        )
-                    },
-                    |value, cx| {
-                        let name = (!value.is_empty()).then(|| value.to_string());
-                        set_config(cx, |c| c.stream.profile = name);
-                    },
-                ),
-            )
-            .description(
-                "The stream can show a different layout from yours, for example Broadcast \
+        .description(
+            "The stream can show a different layout from yours, for example Broadcast \
                  on stream while you drive with Minimal.",
+        ),
+    )
+    .item(
+        SettingItem::new(
+            "Background",
+            SettingField::dropdown(
+                options(&[
+                    ("chroma_key", "Chroma key colour"),
+                    ("transparent", "Transparent"),
+                ]),
+                |cx| {
+                    let background = read(cx, |c| c.config().stream.background);
+                    SharedString::from(match background {
+                        StreamBackground::ChromaKey => "chroma_key",
+                        StreamBackground::Transparent => "transparent",
+                    })
+                },
+                |value, cx| {
+                    let background = match value.as_ref() {
+                        "transparent" => StreamBackground::Transparent,
+                        _ => StreamBackground::ChromaKey,
+                    };
+                    set_config(cx, |c| c.stream.background = background);
+                },
             ),
         )
-        .item(
-            SettingItem::new(
-                "Background",
-                SettingField::dropdown(
-                    options(&[
-                        ("chroma_key", "Chroma key colour"),
-                        ("transparent", "Transparent"),
-                    ]),
-                    |cx| {
-                        let background = read(cx, |c| c.config().stream.background);
-                        SharedString::from(match background {
-                            StreamBackground::ChromaKey => "chroma_key",
-                            StreamBackground::Transparent => "transparent",
-                        })
-                    },
-                    |value, cx| {
-                        let background = match value.as_ref() {
-                            "transparent" => StreamBackground::Transparent,
-                            _ => StreamBackground::ChromaKey,
-                        };
-                        set_config(cx, |c| c.stream.background = background);
-                    },
-                ),
-            )
-            .description(
-                "Chroma key works with every GPU driver: add a Chroma Key filter in OBS. \
+        .description(
+            "Chroma key works with every GPU driver: add a Chroma Key filter in OBS. \
                  Transparent needs OBS to capture per-pixel alpha, which some drivers drop.",
+        ),
+    )
+    .item(
+        SettingItem::new(
+            "Chroma key colour",
+            draft_input(
+                "stream-chroma",
+                None,
+                |cx| {
+                    SharedString::from(
+                        read(cx, |c| Some(c.config().stream.chroma))
+                            .map(|h| h.to_string())
+                            .unwrap_or_default(),
+                    )
+                },
+                |v, cx| {
+                    // Partial input is not saved until it is a valid #RRGGBB.
+                    if let Ok(hex) = v.trim().parse::<HexColour>() {
+                        set_config(cx, |c| c.stream.chroma = hex);
+                    }
+                },
             ),
         )
-        .item(
-            SettingItem::new(
-                "Chroma key colour",
-                SettingField::input(
-                    |cx| {
-                        SharedString::from(
-                            read(cx, |c| Some(c.config().stream.chroma))
-                                .map(|h| h.to_string())
-                                .unwrap_or_default(),
-                        )
-                    },
-                    |v, cx| {
-                        // Partial input is ignored until it is a valid #RRGGBB.
-                        if let Ok(hex) = v.trim().parse::<HexColour>() {
-                            set_config(cx, |c| c.stream.chroma = hex);
-                        }
-                    },
-                ),
-            )
-            .description(
-                "Hex colour. Pick one no widget uses; the default is broadcast green #00B140.",
-            ),
-        );
+        .description(
+            "Hex colour. Pick one no widget uses; the default is broadcast green #00B140.",
+        ),
+    );
 
-    let vr = SettingGroup::new()
-        .title("VR")
-        .item(SettingItem::render(|_, _, cx| {
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    "In VR, add Slipstream to OpenKneeboard as a Window Capture tab: capture the \
+    let vr = section("VR", None).item(SettingItem::render(|_, _, cx| {
+        div()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(
+                "In VR, add Slipstream to OpenKneeboard as a Window Capture tab: capture the \
                  stream canvas, or one overlay window per monitor. The README's Streaming and \
                  VR guide has the steps.",
-                )
-        }));
+            )
+    }));
 
     SettingPage::new("Streaming")
         .resettable(false)
@@ -647,33 +760,30 @@ fn profiles_page(drafts: &Entity<Drafts>) -> SettingPage {
                 .collect::<Vec<_>>()
         })
     };
-    let active = SettingGroup::new()
-        .title("Active profile")
-        .item(SettingItem::render(move |_, _, cx| {
-            let names = names_for_dropdown(cx);
-            let active = read(cx, |c| c.config().active_profile.clone());
-            let mut row = h_flex().gap_2().flex_wrap();
-            for (ix, (name, _)) in names.into_iter().enumerate() {
-                let selected = name.as_ref().eq_ignore_ascii_case(&active);
-                let target = name.to_string();
-                row = row.child(
-                    Button::new(("profile", ix))
-                        .small()
-                        .when_selected(selected)
-                        .label(name)
-                        .on_click(move |_, _, cx| {
-                            let target = target.clone();
-                            update(cx, move |c, cx| c.switch_profile(&target, cx));
-                        }),
-                );
-            }
-            row
-        }));
+    let active = section("Active profile", None).item(SettingItem::render(move |_, _, cx| {
+        let names = names_for_dropdown(cx);
+        let active = read(cx, |c| c.config().active_profile.clone());
+        let mut row = h_flex().gap_2().flex_wrap();
+        for (ix, (name, _)) in names.into_iter().enumerate() {
+            let selected = name.as_ref().eq_ignore_ascii_case(&active);
+            let target = name.to_string();
+            row = row.child(
+                Button::new(("profile", ix))
+                    .small()
+                    .when_selected(selected)
+                    .label(name)
+                    .on_click(move |_, _, cx| {
+                        let target = target.clone();
+                        update(cx, move |c, cx| c.switch_profile(&target, cx));
+                    }),
+            );
+        }
+        row
+    }));
 
     let d = drafts.clone();
     let d2 = drafts.clone();
-    let manage = SettingGroup::new()
-        .title("Manage")
+    let manage = section("Manage", None)
         .item(SettingItem::new(
             "Name",
             SettingField::input(
@@ -772,38 +882,37 @@ fn profiles_page(drafts: &Entity<Drafts>) -> SettingPage {
             })
         });
 
-    let share = SettingGroup::new()
-        .title("Share")
-        .description("A layout file (.slip.toml) holds the widgets, DDU pages and theme.")
-        .item(SettingItem::render(|_, _, cx| {
-            let name = read(cx, |c| {
-                c.active().map(|p| p.name.clone()).unwrap_or_default()
-            });
-            let (a, b) = (name.clone(), name);
-            h_flex()
-                .gap_2()
-                .child(button("import", "Import…").on_click(|_, _, cx| {
-                    pick_file(cx, |path, cx| update(cx, |c, cx| c.import(&path, cx)));
-                }))
-                .child(
-                    button("export-profile", "Export profile…").on_click(move |_, _, cx| {
-                        pick_save(cx, format!("{a}.toml"), |path, cx| {
-                            update(cx, |c, cx| c.export(&path, false, cx));
-                        });
-                    }),
-                )
-                .child(
-                    button("export-layout", "Export shareable layout…").on_click(
-                        move |_, _, cx| {
-                            pick_save(
-                                cx,
-                                format!("{b}.{}", slipstream_config::LAYOUT_EXTENSION),
-                                |path, cx| update(cx, |c, cx| c.export(&path, true, cx)),
-                            );
-                        },
-                    ),
-                )
-        }));
+    let share = section(
+        "Share",
+        Some("A layout file (.slip.toml) holds the widgets, DDU pages and theme."),
+    )
+    .item(SettingItem::render(|_, _, cx| {
+        let name = read(cx, |c| {
+            c.active().map(|p| p.name.clone()).unwrap_or_default()
+        });
+        let (a, b) = (name.clone(), name);
+        h_flex()
+            .gap_2()
+            .child(button("import", "Import…").on_click(|_, _, cx| {
+                pick_file(cx, |path, cx| update(cx, |c, cx| c.import(&path, cx)));
+            }))
+            .child(
+                button("export-profile", "Export profile…").on_click(move |_, _, cx| {
+                    pick_save(cx, format!("{a}.toml"), |path, cx| {
+                        update(cx, |c, cx| c.export(&path, false, cx));
+                    });
+                }),
+            )
+            .child(
+                button("export-layout", "Export shareable layout…").on_click(move |_, _, cx| {
+                    pick_save(
+                        cx,
+                        format!("{b}.{}", slipstream_config::LAYOUT_EXTENSION),
+                        |path, cx| update(cx, |c, cx| c.export(&path, true, cx)),
+                    );
+                }),
+            )
+    }));
 
     SettingPage::new("Profiles").resettable(false).groups([
         active,
@@ -835,9 +944,7 @@ fn auto_switch_group(drafts: &Entity<Drafts>) -> SettingGroup {
     let (s1, s2) = (drafts.clone(), drafts.clone());
     let (p1, p2) = (drafts.clone(), drafts.clone());
     let rules_drafts = drafts.clone();
-    SettingGroup::new()
-        .title("Auto-switch")
-        .description("When a session starts, Slipstream picks a profile by session type, car or class. The most specific rule wins.")
+    section("Auto-switch", Some("When a session starts, Slipstream picks a profile by session type, car or class. The most specific rule wins."))
         .item(SettingItem::render(|_, _, cx| {
             let rules = read(cx, |c| c.config().auto_switch.clone());
             let theme = cx.theme().clone();
@@ -987,7 +1094,9 @@ fn colour(
 ) -> SettingItem {
     SettingItem::new(
         title,
-        SettingField::input(
+        draft_input(
+            format!("theme-colour-{title}"),
+            None,
             move |cx| {
                 SharedString::from(
                     read(cx, |c| Some(get(&edited_theme(c))))
@@ -996,7 +1105,7 @@ fn colour(
                 )
             },
             move |v, cx| {
-                // Partial input is ignored until it is a valid #RRGGBB.
+                // Partial input is not saved until it is a valid #RRGGBB.
                 if let Ok(hex) = v.trim().parse::<HexColour>() {
                     set_theme(cx, |t| set(t, hex));
                 }
@@ -1026,8 +1135,7 @@ fn theme_page() -> SettingPage {
         )
         .description("Off: the theme below applies to every profile."),
     );
-    let look = SettingGroup::new()
-        .title("Look")
+    let look = section("Look", None)
         .item(number(
             "Font scale",
             (0.75, 2.0, 0.05),
@@ -1109,8 +1217,7 @@ fn theme_page() -> SettingPage {
                 },
             ),
         ));
-    let units = SettingGroup::new()
-        .title("Units")
+    let units = section("Units", None)
         .item(SettingItem::new(
             "Speed",
             SettingField::dropdown(
@@ -1182,10 +1289,12 @@ fn theme_page() -> SettingPage {
                 },
             ),
         ));
-    let friends = SettingGroup::new().title("Friends").item(
+    let friends = section("Friends", None).item(
         SettingItem::new(
             "Customer IDs",
-            SettingField::input(
+            draft_input(
+                "friends",
+                None,
                 |cx| read(cx, |c| SharedString::from(c.config().friends.join(", "))),
                 |v, cx| {
                     let ids: Vec<String> = v
@@ -1212,7 +1321,9 @@ fn hotkey(
 ) -> SettingItem {
     SettingItem::new(
         title,
-        SettingField::input(
+        draft_input(
+            format!("hotkey-{title}"),
+            Some(SHORTCUT_SETTLE),
             move |cx| SharedString::from(read(cx, |c| get(c.config()))),
             move |v, cx| {
                 let combo = v.trim().to_owned();
@@ -1225,9 +1336,7 @@ fn hotkey(
 }
 
 fn hotkeys_page() -> SettingPage {
-    let global = SettingGroup::new()
-        .title("Shortcuts")
-        .description("Shortcuts work while iRacing has focus. Write them like Ctrl+Shift+O, or leave one empty to turn it off.")
+    let global = section("Shortcuts", Some("Shortcuts work while iRacing has focus. Write them like Ctrl+Shift+O, or leave one empty to turn it off."))
         .item(hotkey(
             "Show or hide overlays",
             |c| c.hotkeys.toggle_overlays.clone(),
@@ -1243,99 +1352,96 @@ fn hotkeys_page() -> SettingPage {
             |c| c.hotkeys.cycle_profile.clone(),
             |c, v| c.hotkeys.cycle_profile = v,
         ));
-    let widgets = SettingGroup::new()
-        .title("Widgets")
-        .description("Show or hide one widget of the active profile.")
-        .item(SettingItem::render(|_, _, cx| {
-            let widgets: Vec<(String, String)> = read(cx, |c| {
-                c.active()
-                    .map(|p| {
-                        p.widgets
-                            .iter()
-                            .map(|w| (w.id.clone(), w.kind.display_name().to_owned()))
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            });
-            let theme = cx.theme().clone();
-            let mut list = v_flex().gap_1();
-            for (id, name) in widgets {
-                let combo =
-                    read(cx, |c| c.config().hotkeys.widgets.get(&id).cloned()).unwrap_or_default();
-                list = list.child(
-                    h_flex().gap_2().child(div().w(px(220.)).child(name)).child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(if combo.is_empty() {
-                                "Not set".to_owned()
-                            } else {
-                                combo
-                            }),
-                    ),
-                );
-            }
-            list.child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child("Set a widget's shortcut on its page under Widgets."),
-            )
-        }));
+    let widgets = section(
+        "Widgets",
+        Some("Show or hide one widget of the active profile."),
+    )
+    .item(SettingItem::render(|_, _, cx| {
+        let widgets: Vec<(String, String)> = read(cx, |c| {
+            c.active()
+                .map(|p| {
+                    p.widgets
+                        .iter()
+                        .map(|w| (w.id.clone(), w.kind.display_name().to_owned()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        let theme = cx.theme().clone();
+        let mut list = v_flex().gap_1();
+        for (id, name) in widgets {
+            let combo =
+                read(cx, |c| c.config().hotkeys.widgets.get(&id).cloned()).unwrap_or_default();
+            list = list.child(
+                h_flex().gap_2().child(div().w(px(220.)).child(name)).child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(if combo.is_empty() {
+                            "Not set".to_owned()
+                        } else {
+                            combo
+                        }),
+                ),
+            );
+        }
+        list.child(
+            div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child("Set a widget's shortcut on its page under Widgets."),
+        )
+    }));
     SettingPage::new("Shortcuts")
         .resettable(false)
         .groups([global, widgets])
 }
 
 fn advanced_page() -> SettingPage {
-    let files = SettingGroup::new()
-        .title("Files")
-        .item(SettingItem::render(|_, _, cx| {
-            let root = read(cx, |c| c.root().map(|p| p.to_path_buf()));
-            let (r1, r2) = (root.clone(), root);
-            h_flex()
-                .gap_2()
-                .child(
-                    button("open-config", "Open settings folder").on_click(move |_, _, cx| {
-                        if let Some(root) = &r1 {
-                            cx.reveal_path(root);
-                        }
-                    }),
-                )
-                .child(
-                    button("open-logs", "Open logs folder").on_click(move |_, _, cx| {
-                        if let Some(root) = &r2 {
-                            cx.reveal_path(&crate::paths::logs_dir(root));
-                        }
-                    }),
-                )
-        }));
-    let about = SettingGroup::new()
-        .title("About")
-        .item(SettingItem::render(|_, _, cx| {
-            let theme = cx.theme().clone();
-            v_flex()
-                .gap_1()
-                .text_sm()
-                .child(format!(
-                    "Slipstream {} for iRacing",
-                    env!("CARGO_PKG_VERSION")
-                ))
-                .child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child("Not affiliated with or endorsed by iRacing.com."),
-                )
-                .child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child("Widget behaviour follows the specifications of irDashies (MIT)."),
-                )
-                .child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child("Read-only: Slipstream never writes to the sim or its files."),
-                )
-        }));
+    let files = section("Files", None).item(SettingItem::render(|_, _, cx| {
+        let root = read(cx, |c| c.root().map(|p| p.to_path_buf()));
+        let (r1, r2) = (root.clone(), root);
+        h_flex()
+            .gap_2()
+            .child(
+                button("open-config", "Open settings folder").on_click(move |_, _, cx| {
+                    if let Some(root) = &r1 {
+                        cx.reveal_path(root);
+                    }
+                }),
+            )
+            .child(
+                button("open-logs", "Open logs folder").on_click(move |_, _, cx| {
+                    if let Some(root) = &r2 {
+                        cx.reveal_path(&crate::paths::logs_dir(root));
+                    }
+                }),
+            )
+    }));
+    let about = section("About", None).item(SettingItem::render(|_, _, cx| {
+        let theme = cx.theme().clone();
+        v_flex()
+            .gap_1()
+            .text_sm()
+            .child(format!(
+                "Slipstream {} for iRacing",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child("Not affiliated with or endorsed by iRacing.com."),
+            )
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child("Widget behaviour follows the specifications of irDashies (MIT)."),
+            )
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child("Read-only: Slipstream never writes to the sim or its files."),
+            )
+    }));
     SettingPage::new("Advanced").resettable(false).groups([
         files,
         whats_new_group(),
@@ -1346,9 +1452,8 @@ fn advanced_page() -> SettingPage {
 
 /// Release notes of this version (PKG-09).
 fn whats_new_group() -> SettingGroup {
-    SettingGroup::new()
-        .title(format!("What's new in {}", crate::updates::VERSION))
-        .item(SettingItem::render(|_, _, cx| {
+    section(format!("What's new in {}", crate::updates::VERSION), None).item(SettingItem::render(
+        |_, _, cx| {
             let notes = crate::updates::release_notes(crate::updates::VERSION)
                 .unwrap_or_else(|| "No release notes for this version.".to_owned());
             v_flex().gap_1().text_sm().children(
@@ -1369,96 +1474,98 @@ fn whats_new_group() -> SettingGroup {
                     })
                     .collect::<Vec<_>>(),
             )
-        }))
+        },
+    ))
 }
 
 /// Saved crash reports: review, send (opt-in) or delete (PKG-07).
 fn crash_group() -> SettingGroup {
-    SettingGroup::new()
-        .title("Crash reports")
-        .description(
+    section(
+        "Crash reports",
+        Some(
             "Saved when Slipstream crashes. A .txt report holds the version, the error and \
              the last log lines. A .dmp file holds the program's call stacks, which can \
              include bits of text it was drawing. Open the folder to read them first.",
-        )
-        .item(SettingItem::render(|_, _, cx| {
-            let (reports, root, allowed, sending) = read(cx, |c| {
-                (
-                    c.crash_reports(),
-                    c.root().map(Path::to_path_buf),
-                    c.config().general.crash_reports,
-                    c.crash_sending(),
-                )
-            });
-            let theme = cx.theme().clone();
-            let summary = if reports.is_empty() {
-                "No crash reports.".to_owned()
-            } else {
-                let bytes: u64 = reports.iter().map(|r| r.bytes).sum();
-                format!("{} file(s), {} KB.", reports.len(), bytes.div_ceil(1024))
-            };
-            let send_note = if !crate::crash::can_send() {
-                Some("This build cannot send reports. Attach the files to a bug report instead.")
-            } else if !allowed {
-                Some("Turn on \"Allow sending crash reports\" in General to send them.")
-            } else {
-                None
-            };
-            let empty = reports.is_empty();
-            v_flex()
-                .gap_2()
-                .child(div().text_sm().child(summary))
-                .children(
-                    reports
-                        .iter()
-                        .filter_map(|r| r.path.file_name())
-                        .map(|name| {
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(name.to_string_lossy().into_owned())
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .when_some(send_note, |el, note| {
-                    el.child(
+        ),
+    )
+    .item(SettingItem::render(|_, _, cx| {
+        let (reports, root, allowed, sending) = read(cx, |c| {
+            (
+                c.crash_reports(),
+                c.root().map(Path::to_path_buf),
+                c.config().general.crash_reports,
+                c.crash_sending(),
+            )
+        });
+        let theme = cx.theme().clone();
+        let summary = if reports.is_empty() {
+            "No crash reports.".to_owned()
+        } else {
+            let bytes: u64 = reports.iter().map(|r| r.bytes).sum();
+            format!("{} file(s), {} KB.", reports.len(), bytes.div_ceil(1024))
+        };
+        let send_note = if !crate::crash::can_send() {
+            Some("This build cannot send reports. Attach the files to a bug report instead.")
+        } else if !allowed {
+            Some("Turn on \"Allow sending crash reports\" in General to send them.")
+        } else {
+            None
+        };
+        let empty = reports.is_empty();
+        v_flex()
+            .gap_2()
+            .child(div().text_sm().child(summary))
+            .children(
+                reports
+                    .iter()
+                    .filter_map(|r| r.path.file_name())
+                    .map(|name| {
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child(note),
-                    )
-                })
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            button("crash-open", "Open folder").on_click(move |_, _, cx| {
-                                if let Some(root) = &root {
-                                    let dir = crate::paths::crashes_dir(root);
-                                    let _ = std::fs::create_dir_all(&dir);
-                                    cx.reveal_path(&dir);
-                                }
-                            }),
-                        )
-                        .child(
-                            button("crash-send", if sending { "Sending…" } else { "Send" })
-                                .disabled(empty || sending || send_note.is_some())
-                                .on_click(|_, _, cx| {
-                                    update(cx, |c, cx| c.send_crash_reports(cx));
-                                }),
-                        )
-                        .child(
-                            Button::new("crash-delete")
-                                .small()
-                                .ghost()
-                                .label("Delete all")
-                                .disabled(empty || sending)
-                                .on_click(|_, _, cx| {
-                                    update(cx, |c, cx| c.delete_crash_reports(cx));
-                                }),
-                        ),
+                            .child(name.to_string_lossy().into_owned())
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .when_some(send_note, |el, note| {
+                el.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(note),
                 )
-        }))
+            })
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        button("crash-open", "Open folder").on_click(move |_, _, cx| {
+                            if let Some(root) = &root {
+                                let dir = crate::paths::crashes_dir(root);
+                                let _ = std::fs::create_dir_all(&dir);
+                                cx.reveal_path(&dir);
+                            }
+                        }),
+                    )
+                    .child(
+                        button("crash-send", if sending { "Sending…" } else { "Send" })
+                            .disabled(empty || sending || send_note.is_some())
+                            .on_click(|_, _, cx| {
+                                update(cx, |c, cx| c.send_crash_reports(cx));
+                            }),
+                    )
+                    .child(
+                        Button::new("crash-delete")
+                            .small()
+                            .ghost()
+                            .label("Delete all")
+                            .disabled(empty || sending)
+                            .on_click(|_, _, cx| {
+                                update(cx, |c, cx| c.delete_crash_reports(cx));
+                            }),
+                    ),
+            )
+    }))
 }
 
 // ----- Widget pages (EDIT-04) -----
@@ -1653,7 +1760,9 @@ fn schema_item(id: &str, field: &'static slipstream_widgets::SettingField) -> Se
         ),
         FieldKind::Colour => SettingItem::new(
             field.label,
-            SettingField::input(
+            draft_input(
+                format!("widget-colour-{id}-{key}"),
+                None,
                 move |cx| {
                     SharedString::from(
                         setting(cx, &a, key)
@@ -1807,11 +1916,7 @@ fn layout_page(map: &Entity<LayoutMap>, screens: &[Screen], cx: &App) -> Setting
     }));
 
     let map = map.clone();
-    let canvas = SettingGroup::new()
-        .title("Screens")
-        .description(
-            "Drag a widget to move it, onto another screen too. Double-click a widget to open its settings. New widgets go on the main screen.",
-        )
+    let canvas = section("Screens", Some("Drag a widget to move it, onto another screen too. Double-click a widget to open its settings. New widgets go on the main screen."))
         .item(
             SettingItem::render(move |_, _, _| div().w_full().child(map.clone()))
                 .id(SharedString::from(LAYOUT_ITEM)),
@@ -1839,9 +1944,10 @@ fn layout_page(map: &Entity<LayoutMap>, screens: &[Screen], cx: &App) -> Setting
         }));
 
     let widgets = active_widgets(cx);
-    let mut list = SettingGroup::new()
-        .title("Screen for each widget")
-        .description("The same moves as the map, from the keyboard.");
+    let mut list = section(
+        "Screen for each widget",
+        Some("The same moves as the map, from the keyboard."),
+    );
     if widgets.is_empty() {
         list = list.item(SettingItem::render(|_, _, cx| {
             div()
@@ -1875,8 +1981,7 @@ fn widget_page(instance: &WidgetInstance, title: String, screens: &[Screen]) -> 
     let _ = e2;
     let (en1, en2) = (id.clone(), id.clone());
 
-    let placement = SettingGroup::new()
-        .title("Placement and visibility")
+    let placement = section("Placement and visibility", None)
         .item(
             SettingItem::new(
                 "Enabled",
@@ -1943,7 +2048,9 @@ fn widget_page(instance: &WidgetInstance, title: String, screens: &[Screen]) -> 
         .item(
             SettingItem::new(
                 "Shortcut",
-                SettingField::input(
+                draft_input(
+                    format!("widget-hotkey-{id}"),
+                    Some(SHORTCUT_SETTLE),
                     move |cx| SharedString::from(read(cx, |c| c.config().hotkeys.widgets.get(&k1).cloned()).unwrap_or_default()),
                     move |v, cx| {
                         let combo = v.trim().to_owned();
@@ -1964,7 +2071,7 @@ fn widget_page(instance: &WidgetInstance, title: String, screens: &[Screen]) -> 
         );
 
     let schema = schema_for(kind);
-    let mut settings = SettingGroup::new().title(format!("{} settings", kind.display_name()));
+    let mut settings = section(format!("{} settings", kind.display_name()), None);
     for field in schema {
         settings = settings.item(schema_item(&id, field));
     }

@@ -122,6 +122,27 @@ impl ReplaySource {
         Ok(())
     }
 
+    /// Queues the frame at the current position, as a paused seek's picture:
+    /// a paused replay emits nothing else, so widgets would keep showing the
+    /// moment before the seek until Play. Play then goes on from the next
+    /// frame, as it does after any frame.
+    fn queue_still(&mut self) -> Result<(), TelemetryError> {
+        let frame = self.reader.current_frame();
+        match self.reader.read_next_frame() {
+            Ok(Some((row, _, _))) => {
+                let mut decoded = self.decoder.decode(&row);
+                decoded.player.session_info_update = self.session.revision;
+                self.pending
+                    .push_back(SourceEvent::Frame(Box::new(decoded)));
+                Ok(())
+            }
+            Ok(None) => Ok(()),
+            Err(err) => Err(TelemetryError::Read(format!(
+                "replay row {frame} is unreadable: {err}"
+            ))),
+        }
+    }
+
     async fn next(&mut self) -> Result<Option<SourceEvent>, TelemetryError> {
         // Everything above the `sleep_until` is idempotent and everything
         // below it runs without awaiting, so dropping this future (the
@@ -194,6 +215,9 @@ impl TelemetrySource for ReplaySource {
                 };
                 let frame = (fraction * self.total_frames as f64).floor() as usize;
                 self.seek_to(frame)?;
+                if self.paused {
+                    self.queue_still()?;
+                }
             }
             ReplayCommand::Speed(speed) => {
                 if speed.is_finite() {
@@ -376,6 +400,24 @@ mod tests {
         assert!(waited.is_err(), "a paused replay yields nothing");
         source.control(ReplayCommand::Play).expect("play");
         assert_eq!(next_frame(&mut source).await.player.session_tick, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn paused_seek_shows_the_new_moment_once() {
+        let (_file, mut source) = replay(100);
+        next(&mut source).await; // session
+        next_frame(&mut source).await;
+        source.control(ReplayCommand::Pause).expect("pause");
+        source.control(ReplayCommand::Seek(0.5)).expect("seek");
+        assert!(matches!(
+            next(&mut source).await,
+            SourceEvent::Discontinuity
+        ));
+        assert_eq!(next_frame(&mut source).await.player.session_tick, 50);
+        let waited = tokio::time::timeout(Duration::from_secs(60), source.next_event()).await;
+        assert!(waited.is_err(), "still paused after the seek");
+        source.control(ReplayCommand::Play).expect("play");
+        assert_eq!(next_frame(&mut source).await.player.session_tick, 51);
     }
 
     #[tokio::test(start_paused = true)]

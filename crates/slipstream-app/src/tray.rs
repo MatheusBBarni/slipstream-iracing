@@ -1,9 +1,8 @@
 //! The tray icon and menu (PLAT-04, PLAT-31): show or hide overlays, edit
 //! mode, the layout page, profile picker, settings, logs, safe mode, quit.
 //! A left click on the icon opens the layout page; the menu is on the right
-//! button. The icon's colour
-//! and tooltip show the connection status, so colour is not the only signal
-//! (NFR-30).
+//! button. The app icon carries a coloured badge for the connection status,
+//! and the tooltip names it, so colour is not the only signal (NFR-30).
 
 use std::time::Duration;
 
@@ -40,28 +39,83 @@ struct TrayState {
 
 impl Global for TrayState {}
 
-/// A 32 px status dot. A placeholder until Slipstream has its own icon set:
-/// swap the disc for the app icon then, keeping a status colour on it.
+/// The app icon as straight RGBA, rasterised by `build.rs` from
+/// `assets/brand/slipstream-icon.svg`, one frame per tray size.
+const FRAMES: [(u32, &[u8]); 6] = [
+    (
+        16,
+        include_bytes!(concat!(env!("OUT_DIR"), "/icon-16.rgba")),
+    ),
+    (
+        20,
+        include_bytes!(concat!(env!("OUT_DIR"), "/icon-20.rgba")),
+    ),
+    (
+        24,
+        include_bytes!(concat!(env!("OUT_DIR"), "/icon-24.rgba")),
+    ),
+    (
+        32,
+        include_bytes!(concat!(env!("OUT_DIR"), "/icon-32.rgba")),
+    ),
+    (
+        40,
+        include_bytes!(concat!(env!("OUT_DIR"), "/icon-40.rgba")),
+    ),
+    (
+        48,
+        include_bytes!(concat!(env!("OUT_DIR"), "/icon-48.rgba")),
+    ),
+];
+
+/// The app icon with a connection badge in its lower right corner. The
+/// tooltip names the status too.
 fn status_icon(connection: Connection) -> Option<Icon> {
-    let (r, g, b) = match connection {
-        Connection::Waiting => (140, 140, 150),
-        Connection::Live => (46, 194, 110),
-        Connection::Replay | Connection::Preview => (64, 150, 255),
+    let colour = match connection {
+        Connection::Waiting => [140, 140, 150],
+        Connection::Live => [46, 194, 110],
+        Connection::Replay | Connection::Preview => [64, 150, 255],
     };
-    const SIZE: u32 = 32;
-    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    let c = (SIZE as f32 - 1.0) / 2.0;
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-            // Anti-aliased disc with a dark ring, readable on light and dark taskbars.
-            let alpha = (c + 0.5 - d).clamp(0.0, 1.0);
-            let ring = d > c - 3.0;
-            let (pr, pg, pb) = if ring { (20, 20, 24) } else { (r, g, b) };
-            rgba.extend_from_slice(&[pr, pg, pb, (alpha * 255.0) as u8]);
-        }
+    let wanted = slipstream_win::small_icon_size();
+    let (size, frame) = FRAMES
+        .iter()
+        .find(|(size, _)| *size >= wanted)
+        .or(FRAMES.last())?;
+    let mut rgba = frame.to_vec();
+    draw_badge(&mut rgba, *size, colour);
+    Icon::from_rgba(rgba, *size, *size).ok()
+}
+
+/// Paints an anti-aliased dot with a dark ring over the lower right corner, so
+/// it reads on light and dark taskbars.
+fn draw_badge(rgba: &mut [u8], size: u32, colour: [u8; 3]) {
+    let side = size as f32;
+    let radius = side * 0.25;
+    let ring = (side / 16.0).max(1.0);
+    let centre = side - radius;
+    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let x = (i as u32 % size) as f32 + 0.5;
+        let y = (i as u32 / size) as f32 + 0.5;
+        let d = (x - centre).hypot(y - centre);
+        let outer = (radius + 0.5 - d).clamp(0.0, 1.0);
+        let inner = (radius - ring + 0.5 - d).clamp(0.0, 1.0);
+        blend(pixel, [20, 20, 24], outer);
+        blend(pixel, colour, inner);
     }
-    Icon::from_rgba(rgba, SIZE, SIZE).ok()
+}
+
+/// Source-over blend of `colour` at `alpha` onto a straight-alpha pixel.
+fn blend(pixel: &mut [u8; 4], colour: [u8; 3], alpha: f32) {
+    if alpha <= 0.0 {
+        return;
+    }
+    let below = f32::from(pixel[3]) / 255.0;
+    let out = alpha + below * (1.0 - alpha);
+    for (channel, source) in pixel.iter_mut().zip(colour) {
+        let mixed = (f32::from(source) * alpha + f32::from(*channel) * below * (1.0 - alpha)) / out;
+        *channel = mixed.round() as u8;
+    }
+    pixel[3] = (out * 255.0).round() as u8;
 }
 
 fn build_menu(profiles: &[String], active: &str, cx: &App) -> (Menu, Items) {
@@ -273,5 +327,29 @@ fn handle(id: &MenuId, cx: &mut App) {
     } else if let Some((_, name)) = items.profiles.iter().find(|(pid, _)| pid == id) {
         let name = name.clone();
         with_controller(cx, move |c, cx| c.switch_profile(&name, cx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_frame_is_a_full_square() {
+        for (size, frame) in FRAMES {
+            assert_eq!(frame.len(), (size * size * 4) as usize, "{size}");
+        }
+    }
+
+    #[test]
+    fn badge_covers_the_corner_and_leaves_the_rest() {
+        for (size, frame) in FRAMES {
+            let mut rgba = frame.to_vec();
+            draw_badge(&mut rgba, size, [46, 194, 110]);
+            let at = |x: u32, y: u32| ((y * size + x) * 4) as usize;
+            let centre = at(size - size / 4 - 1, size - size / 4 - 1);
+            assert_eq!(&rgba[centre..centre + 4], &[46, 194, 110, 255], "{size}");
+            assert_eq!(&rgba[..4], &frame[..4], "{size}");
+        }
     }
 }

@@ -9,7 +9,7 @@
 use toml::{Table, Value};
 
 /// The schema version this build reads and writes.
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 /// Key holding the schema version.
 pub const VERSION_KEY: &str = "schema_version";
@@ -60,6 +60,7 @@ pub fn schema_version(table: &Table) -> Result<u32, MigrationError> {
 pub fn migrate(table: Table, from_version: u32) -> Result<Table, MigrationError> {
     run_chain(table, from_version, |table, version| match version {
         0 => config_v0_to_v1(table),
+        1 => Ok(config_v1_to_v2(table)),
         other => Err(unknown_step(other)),
     })
 }
@@ -72,6 +73,8 @@ pub fn migrate(table: Table, from_version: u32) -> Result<Table, MigrationError>
 pub fn migrate_profile(table: Table, from_version: u32) -> Result<Table, MigrationError> {
     run_chain(table, from_version, |table, version| match version {
         0 => profile_v0_to_v1(table),
+        // v2 changed only the app config.
+        1 => Ok(table),
         other => Err(unknown_step(other)),
     })
 }
@@ -156,6 +159,20 @@ fn config_v0_to_v1(mut table: Table) -> Result<Table, MigrationError> {
     Ok(table)
 }
 
+/// v1 config: the edit-mode shortcut defaulted to Ctrl+Shift+E, which AMD Software already
+/// holds on many PCs. A file still carrying that default gets the new one; a shortcut the
+/// user picked is kept.
+fn config_v1_to_v2(mut table: Table) -> Table {
+    const OLD_DEFAULT: &str = "Ctrl+Shift+E";
+    if let Some(Value::Table(hotkeys)) = table.get_mut("hotkeys")
+        && let Some(Value::String(combo)) = hotkeys.get_mut("toggle_edit_mode")
+        && combo.trim().eq_ignore_ascii_case(OLD_DEFAULT)
+    {
+        *combo = crate::app::DEFAULT_EDIT_MODE_HOTKEY.to_owned();
+    }
+    table
+}
+
 /// v0 profile: widgets used `hidden = true` instead of `enabled = false`.
 fn profile_v0_to_v1(mut table: Table) -> Result<Table, MigrationError> {
     if let Some(Value::Array(widgets)) = table.get_mut("widgets") {
@@ -237,9 +254,39 @@ rect = { x = 0.0, y = 0.0, width = 240.0, height = 120.0 }
     #[test]
     fn current_version_is_unchanged() {
         let mut table = Table::new();
-        table.insert(VERSION_KEY.to_owned(), Value::Integer(1));
+        table.insert(
+            VERSION_KEY.to_owned(),
+            Value::Integer(i64::from(CURRENT_SCHEMA_VERSION)),
+        );
         table.insert("active_profile".to_owned(), Value::String("x".to_owned()));
-        assert_eq!(migrate(table.clone(), 1), Ok(table));
+        assert_eq!(migrate(table.clone(), CURRENT_SCHEMA_VERSION), Ok(table));
+    }
+
+    #[test]
+    fn v1_old_edit_shortcut_moves_to_the_new_default() {
+        let table: Table =
+            toml::from_str("schema_version = 1\n[hotkeys]\ntoggle_edit_mode = \"Ctrl+Shift+E\"\n")
+                .unwrap();
+        let config: AppConfig = migrate(table, 1).unwrap().try_into().unwrap();
+        assert_eq!(
+            config.hotkeys.toggle_edit_mode,
+            crate::app::DEFAULT_EDIT_MODE_HOTKEY
+        );
+    }
+
+    #[test]
+    fn v1_chosen_edit_shortcut_is_kept() {
+        for combo in ["Alt+F2", ""] {
+            let mut hotkeys = Table::new();
+            hotkeys.insert(
+                "toggle_edit_mode".to_owned(),
+                Value::String(combo.to_owned()),
+            );
+            let mut table = Table::new();
+            table.insert("hotkeys".to_owned(), Value::Table(hotkeys));
+            let config: AppConfig = migrate(table, 1).unwrap().try_into().unwrap();
+            assert_eq!(config.hotkeys.toggle_edit_mode, combo);
+        }
     }
 
     #[test]
